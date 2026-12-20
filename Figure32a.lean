@@ -546,3 +546,141 @@ theorem weighted_disjoint (p : Law) (hp : Distribution p) (hd : DisjointSlices p
   exact ⟨embed m,(marginalize m).trans hm⟩
 
 end Figure32a.Weighted
+
+namespace Figure32a.Weighted
+
+-- U and W are independent bits. V has one state. A copies U.
+-- C sees B,W. D sees B,C,U. Neither sees the other source.
+structure UModel where
+  U : Row
+  W : Row
+  B : Bit → Bit → Row
+  C : Bit → Bit → Row
+  D : Bit → Bit → Bit → Row
+
+def viaU (g : UModel) : Law := fun a b c d =>
+  sum2 fun u => sum2 fun w =>
+    g.U.prob u * g.W.prob w * (point u).prob a *
+      (g.B a w).prob b * (g.C b w).prob c * (g.D b c u).prob d
+
+-- D is unrestricted after U=A, so it suffices to match the ABC marginal.
+def prefixMass (g : UModel) (a b c : Bit) :=
+  sum2 fun w => g.U.prob a * g.W.prob w * (g.B a w).prob b * (g.C b w).prob c
+
+theorem revealA (g : UModel) (a b c d : Bit) :
+    viaU g a b c d = prefixMass g a b c * (g.D b c a).prob d := by
+  cases a <;> simp only [viaU,prefixMass,sum2,point,if_true,Bool.false_eq_true,
+    Bool.true_eq_false,if_false,Rat.mul_zero,Rat.zero_mul,Rat.zero_add,
+    Rat.add_zero,Rat.mul_one,Rat.add_mul]
+
+theorem extendD (p : Law) (hp : Distribution p) (g : UModel)
+    (h : ∀ a b c, prefixMass g a b c = abc p a b c) :
+    ∃ model : UModel, viaU model = p := by
+  have rows (b c u) := splitRow (p u b c) (hp.nn u b c)
+  let model := { g with D := fun b c u => Classical.choose (rows b c u) }
+  refine ⟨model,?_⟩
+  funext a b c d
+  rw [revealA]
+  change prefixMass g a b c * (Classical.choose (rows b c a)).prob d = _
+  rw [h]
+  exact Classical.choose_spec (rows b c a) d
+
+-- W records whether B differs from A. C recovers A as B xor W.
+def FlipLaw (p : Law) : Prop :=
+  ∃ w : Row, ∀ a b, ab p a b = marginal p a * w.prob (a ^^ b)
+
+
+theorem abc_nn (p : Law) (hp : Distribution p) (a b c : Bit) :
+    0 ≤ abc p a b c := Rat.add_nonneg (hp.nn a b c false) (hp.nn a b c true)
+
+theorem ab_nn (p : Law) (hp : Distribution p) (a b : Bit) :
+    0 ≤ ab p a b := Rat.add_nonneg (abc_nn p hp a b false) (abc_nn p hp a b true)
+
+def sourceA (p : Law) (hp : Distribution p) : Row :=
+  ⟨marginal p,fun a => Rat.add_nonneg (ab_nn p hp a false) (ab_nn p hp a true),hp.total⟩
+
+theorem flip_exact (p : Law) (hp : Distribution p) (hf : FlipLaw p) :
+    ∃ g : UModel, viaU g = p := by
+  obtain ⟨w,hw⟩ := hf
+  have rows (a b) := splitRow (abc p a b) (abc_nn p hp a b)
+  let g : UModel := ⟨sourceA p hp,w,fun a x => point (a ^^ x),
+    fun b x => Classical.choose (rows (b ^^ x) b),fun _ _ _ => point false⟩
+  apply extendD p hp g
+  intro a b c
+  have step : prefixMass g a b c = marginal p a * w.prob (a ^^ b) *
+      (Classical.choose (rows a b)).prob c := by
+    cases a <;> cases b <;> simp [prefixMass,g,sum2,point,sourceA,
+      Rat.mul_zero,Rat.zero_mul,Rat.zero_add,Rat.add_zero]
+  rw [step,← hw]
+  exact Classical.choose_spec (rows a b) c
+
+-- Even without a common flip rate, a C row depending on B alone suffices.
+def SharedC (p : Law) : Prop :=
+  ∀ b, ∃ r : Row, ∀ a c, ab p a b * r.prob c = abc p a b c
+
+theorem sharedC_exact (p : Law) (hp : Distribution p) (hc : SharedC p) :
+    ∃ g : UModel, viaU g = p := by
+  have rows (a) := splitRow (ab p a) (ab_nn p hp a)
+  let g : UModel := ⟨sourceA p hp,point false,fun a _ => Classical.choose (rows a),
+    fun b _ => Classical.choose (hc b),fun _ _ _ => point false⟩
+  apply extendD p hp g
+  intro a b c
+  simp only [prefixMass,g,sum2,point,sourceA,if_true,Bool.false_eq_true,
+    if_false,Rat.mul_zero,Rat.zero_mul,Rat.add_zero,Rat.mul_one]
+  exact (congrArg (fun t => t * (Classical.choose (hc b)).prob c)
+    (Classical.choose_spec (rows a) b)).trans (Classical.choose_spec (hc b) a c)
+
+end Figure32a.Weighted
+
+namespace Figure32a.Weighted
+
+-- Both A slices use every BC pair. C agrees with A three quarters of
+-- the time, and D always equals A. B is fair independently of A.
+def overlapExample : Law := fun a _ c d =>
+  if d = a then (if c = a then 3/16 else 1/16) else 0
+
+theorem example_valid : Distribution overlapExample := by
+  constructor
+  · intro a b c d
+    unfold overlapExample
+    split
+    · split <;> decide +kernel
+    · decide +kernel
+  · decide +kernel
+
+theorem example_flip : FlipLaw overlapExample := by
+  refine ⟨⟨fun _ => 1/2,by intro; decide +kernel,by decide +kernel⟩,?_⟩
+  intro a b
+  cases a <;> cases b <;> decide +kernel
+
+theorem overlap_separation :
+    (∃ g : UModel, viaU g = overlapExample) ∧
+    ¬ (∃ m : CopyModel, output m = overlapExample) := by
+  refine ⟨flip_exact _ example_valid example_flip,?_⟩
+  intro h
+  obtain ⟨r,hr⟩ := (copy_iff _ example_valid).mp h false false
+  have hz := hr true false
+  rw [show overlapExample true false false false = 0 by rfl] at hz
+  have z := (Rat.mul_eq_zero.mp hz).resolve_left (by decide +kernel)
+  have he := hr false false
+  rw [z,Rat.mul_zero] at he
+  exact (by decide +kernel : (0 : Rat) ≠ overlapExample false false false false) he
+
+end Figure32a.Weighted
+
+namespace Figure32a.Weighted
+
+theorem example_all_pairs (a b c : Bit) : 0 < abc overlapExample a b c := by
+  cases a <;> cases b <;> cases c <;> decide +kernel
+
+theorem example_needs_more_than_sharedC : ¬ SharedC overlapExample := by
+  intro h
+  obtain ⟨r,hr⟩ := h false
+  have same : ab overlapExample false false = ab overlapExample true false := by
+    decide +kernel
+  have e := hr false false
+  rw [same,hr true false] at e
+  exact (by decide +kernel :
+    abc overlapExample true false false ≠ abc overlapExample false false false) e
+
+end Figure32a.Weighted
