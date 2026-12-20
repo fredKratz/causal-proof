@@ -1985,6 +1985,366 @@ theorem separation {U V W : Type} (g : PanelA T Bool Bool T U V W) :
 
 end Figure32a.Separator
 
+namespace Figure32a.Corrected
+open Figure32a.Transfer
+
+abbrev Event := Profile.TernaryOutcome
+
+-- The printed seven-event list with the D digit of (1,1,0,0) changed to 1.
+def corrected : List Event :=
+  [(0,false,false,false),(0,false,true,false),(0,true,false,false),
+   (1,false,false,false),(1,true,false,true),(2,false,false,true),(2,true,true,false)]
+
+theorem one_digit : ∀ a : Fin 3, ∀ b c d : Bool,
+    (a,b,c,d) ∈ corrected ↔
+      ((a,b,c,d) ∈ Profile.printed ∧ (a,b,c,d) ≠ (1,true,false,false)) ∨
+        (a,b,c,d) = (1,true,false,true) := by
+  decide +kernel
+
+theorem zero_rules : ∀ b c d, (0,b,c,d) ∈ corrected → d = false ∧ (b = true → c = false) := by
+  decide +kernel
+
+theorem one_rules : ∀ b c d, (1,b,c,d) ∈ corrected → c = false ∧ d = b := by
+  decide +kernel
+
+theorem two_rules : ∀ b c d, (2,b,c,d) ∈ corrected → c = b ∧ d = !b := by
+  decide +kernel
+
+-- One hidden parent of all four nodes realizes the corrected support exactly.
+theorem saturated_exact : ∀ a : Fin 3, ∀ b c d : Bool,
+    (∃ i : Fin 7, corrected[i]! = (a,b,c,d)) ↔ (a,b,c,d) ∈ corrected := by
+  decide +kernel
+
+theorem panelA_impossible {U V W : Type} (g : PanelA (Fin 3) Bool Bool Bool U V W)
+    (h : ∀ x, reaches g.out x ↔ x ∈ corrected) : False := by
+  have hit (a : Fin 3) (b c d : Bool) (mem : (a,b,c,d) ∈ corrected) :
+      ∃ u v w, g.a u v = a ∧ g.b a w = b ∧ g.c b v w = c ∧ g.d b c u = d := by
+    obtain ⟨u,v,w,e⟩ := (h _).mpr mem
+    simp only [PanelA.out,Prod.mk.injEq] at e
+    rcases e with ⟨rfl,rfl,rfl,rfl⟩
+    exact ⟨u,v,w,rfl,rfl,rfl,rfl⟩
+  have run (u : U) (v : V) (w : W) (a : Fin 3) (b : Bool)
+      (ha : g.a u v = a) (hb : g.b a w = b) :
+      (a,b,g.c b v w,g.d b (g.c b v w) u) ∈ corrected := by
+    apply (h _).mp
+    exact ⟨u,v,w,by simp [PanelA.out,ha,hb]⟩
+  have labels : ∀ a : Fin 3, a = 0 ∨ a = 1 ∨ a = 2 := by decide +kernel
+  obtain ⟨ua,va,_,a0,_,_,d0⟩ := hit 0 false false false (by decide)
+  obtain ⟨_,vb,wb,_,bb,cb,_⟩ := hit 0 false true false (by decide)
+  obtain ⟨_,_,wc,_,bc,_,_⟩ := hit 0 true false false (by decide)
+  obtain ⟨_,_,wd,_,bd,_,_⟩ := hit 1 false false false (by decide)
+  obtain ⟨ue,ve,we,ae,be,_,_⟩ := hit 1 true false true (by decide)
+  obtain ⟨_,_,wf,_,bf,_,_⟩ := hit 2 false false true (by decide)
+  obtain ⟨ug,vg,wg,ag,bg,cg,_⟩ := hit 2 true true false (by decide)
+  -- No row of A contains both 0 and 1: D(1,0,u) would be both 0 and 1.
+  have no01 (u : U) (v v' : V) (h0 : g.a u v = 0) (h1 : g.a u v' = 1) : False := by
+    obtain ⟨xd,xc⟩ := zero_rules _ _ _ (run u v wc 0 true h0 bc)
+    obtain ⟨yc,yd⟩ := one_rules _ _ _ (run u v' we 1 true h1 be)
+    rw [xc rfl] at xd
+    rw [yc] at yd
+    rw [xd] at yd
+    contradiction
+  -- No row of A contains both 1 and 2: D(0,0,u) would be both 0 and 1.
+  have no12 (u : U) (v v' : V) (h1 : g.a u v = 1) (h2 : g.a u v' = 2) : False := by
+    obtain ⟨xc,xd⟩ := one_rules _ _ _ (run u v wd 1 false h1 bd)
+    obtain ⟨yc,yd⟩ := two_rules _ _ _ (run u v' wf 2 false h2 bf)
+    rw [xc] at xd
+    rw [yc] at yd
+    rw [xd] at yd
+    contradiction
+  -- The row of the witness of 1101 is constantly 1.
+  have rowE (v : V) : g.a ue v = 1 := by
+    rcases labels (g.a ue v) with e|e|e
+    · exact False.elim (no01 ue v ve e ae)
+    · exact e
+    · exact False.elim (no12 ue ve v ae e)
+  have b1g : g.b 1 wg = false := by
+    cases e : g.b 1 wg with
+    | false => rfl
+    | true =>
+      have q := (one_rules _ _ _ (run ue vg wg 1 true (rowE vg) e)).1
+      rw [cg] at q
+      contradiction
+  have b1b : g.b 1 wb = true := by
+    cases e : g.b 1 wb with
+    | true => rfl
+    | false =>
+      have q := (one_rules _ _ _ (run ue vb wb 1 false (rowE vb) e)).1
+      rw [cb] at q
+      contradiction
+  have dg : g.d false false ug = true := by
+    obtain ⟨xc,xd⟩ := two_rules _ _ _ (run ug vg wf 2 false ag bf)
+    rw [xc] at xd
+    exact xd
+  have aag : g.a ua vg = 0 := by
+    rcases labels (g.a ua vg) with e|e|e
+    · exact e
+    · exact False.elim (no01 ua va vg a0 e)
+    · obtain ⟨xc,xd⟩ := two_rules _ _ _ (run ua vg wf 2 false e bf)
+      rw [xc,d0] at xd
+      contradiction
+  have b0g : g.b 0 wg = false := by
+    cases e : g.b 0 wg with
+    | false => rfl
+    | true =>
+      have q := (zero_rules _ _ _ (run ua vg wg 0 true aag e)).2 rfl
+      rw [cg] at q
+      contradiction
+  have agb : g.a ug vb = 2 := by
+    rcases labels (g.a ug vb) with e|e|e
+    · have c0 := (one_rules _ _ _ (run ue vb wg 1 false (rowE vb) b1g)).1
+      have q := (zero_rules _ _ _ (run ug vb wg 0 false e b0g)).1
+      rw [c0,dg] at q
+      contradiction
+    · exact False.elim (no12 ug vb vg e ag)
+    · exact e
+  have b2b : g.b 2 wb = true := by
+    cases e : g.b 2 wb with
+    | true => rfl
+    | false =>
+      have q := (two_rules _ _ _ (run ug vb wb 2 false agb e)).1
+      rw [cb] at q
+      contradiction
+  have x := (two_rules _ _ _ (run ug vb wb 2 true agb b2b)).1
+  have y := (one_rules _ _ _ (run ue vb wb 1 true (rowE vb) b1b)).1
+  rw [x] at y
+  contradiction
+
+end Figure32a.Corrected
+
+namespace Figure32a.Alphabets
+open Lean.Grind Both Paper Transfer
+
+variable {K : Type} [Field K] [LE K] [LT K] [Std.IsLinearOrder K]
+  [Std.LawfulOrderLT K] [OrderedRing K]
+variable {X : Type}
+
+theorem sum_nonneg (s : Source K X) (f : X → K) (h : ∀ x, 0 ≤ f x) :
+    0 ≤ s.sum f := by
+  rw [← live_sum]
+  exact (liveMean s).nonneg _ (fun x => h x.val)
+
+-- A sum over a finite source is positive exactly when some live state contributes.
+theorem sum_pos_iff (s : Source K X) (f : X → K) (h : ∀ x, 0 ≤ f x) :
+    0 < s.sum f ↔ ∃ x, x ∈ s.states ∧ 0 < s.prob x ∧ 0 < f x := by
+  rw [← live_sum]
+  constructor
+  · intro pos
+    apply Classical.byContradiction
+    intro none
+    have zero : ∀ y : Live s, f y.val = 0 := by
+      intro y
+      have := h y.val
+      have : ¬ 0 < f y.val := fun p => none ⟨y.val,y.property.1,y.property.2,p⟩
+      grind
+    have e : (liveMean s).avg (fun y => f y.val) = 0 := by
+      rw [show (fun y : Live s => f y.val) = fun _ => 0 from funext zero]
+      exact (liveMean s).const 0
+    grind
+  · rintro ⟨x,hx,hp,hf⟩
+    have nn := (liveMean s).nonneg _ (fun y : Live s => h y.val)
+    have ne : (liveMean s).avg (fun y => f y.val) ≠ 0 := by
+      intro e
+      have := (liveMean s).faithful _ (fun y : Live s => h y.val) e ⟨x,hx,hp⟩
+      grind
+    grind
+
+-- Definition 5 for the canonical pDAG of Figure 32(a), with arbitrary
+-- visible alphabets. Each root and each visible node has its own error.
+structure Mechanism (K : Type) [Field K] [LE K] (α β γ δ : Type) where
+  eu : Noise K
+  ev : Noise K
+  ew : Noise K
+  ea : Noise K
+  eb : Noise K
+  ec : Noise K
+  ed : Noise K
+  U : Type
+  V : Type
+  W : Type
+  u : eu.X → U
+  v : ev.X → V
+  w : ew.X → W
+  A : U → V → ea.X → α
+  B : α → W → eb.X → β
+  C : β → V → W → ec.X → γ
+  D : β → γ → U → ed.X → δ
+
+variable {α β γ δ : Type} [DecidableEq α] [DecidableEq β] [DecidableEq γ] [DecidableEq δ]
+
+def dlt {Z : Type} [DecidableEq Z] (x y : Z) : K := if x = y then 1 else 0
+
+-- The integrand of Eq. (3) after substituting the root values.
+def term (m : Mechanism K α β γ δ) (x : α × β × γ × δ)
+    (w : m.ew.X) (j : m.eb.X) (u : m.eu.X) (i : m.ea.X) (l : m.ed.X)
+    (v : m.ev.X) (k : m.ec.X) : K :=
+  let (a,b,c,d) := x
+  dlt a (m.A (m.u u) (m.v v) i) *
+  dlt b (m.B a (m.w w) j) *
+  dlt c (m.C b (m.v v) (m.w w) k) *
+  dlt d (m.D b c (m.u u) l)
+
+-- The same summation order as Paper.observed, so the two agree at Bool alphabets.
+def observed (m : Mechanism K α β γ δ) (x : α × β × γ × δ) : K :=
+  m.ew.law.sum fun w => m.eb.law.sum fun j =>
+  m.eu.law.sum fun u => m.ea.law.sum fun i => m.ed.law.sum fun l =>
+  m.ev.law.sum fun v => m.ec.law.sum fun k => term m x w j u i l v k
+
+theorem term_nonneg (m : Mechanism K α β γ δ) (x : α × β × γ × δ) w j u i l v k :
+    0 ≤ term m x w j u i l v k := by
+  obtain ⟨a,b,c,d⟩ := x
+  simp only [term,dlt]
+  split <;> split <;> split <;> split <;> grind
+
+theorem term_pos (m : Mechanism K α β γ δ) (a : α) (b : β) (c : γ) (d : δ) w j u i l v k :
+    0 < term m (a,b,c,d) w j u i l v k ↔
+      m.A (m.u u) (m.v v) i = a ∧ m.B a (m.w w) j = b ∧
+        m.C b (m.v v) (m.w w) k = c ∧ m.D b c (m.u u) l = d := by
+  simp only [term,dlt]
+  split <;> split <;> split <;> split <;> grind
+
+-- Fold each private error into the latent source of its node, as in Paper.pack.
+def pack (m : Mechanism K α β γ δ) :
+    PanelA α β γ δ (Live m.eu.law × Live m.ea.law × Live m.ed.law)
+      (Live m.ev.law × Live m.ec.law) (Live m.ew.law × Live m.eb.law) where
+  a U V := m.A (m.u U.1.val) (m.v V.1.val) U.2.1.val
+  b a W := m.B a (m.w W.1.val) W.2.val
+  c b V W := m.C b (m.v V.1.val) (m.w W.1.val) V.2.val
+  d b c U := m.D b c (m.u U.1.val) U.2.2.val
+
+theorem observed_nonneg (m : Mechanism K α β γ δ) (x : α × β × γ × δ) :
+    0 ≤ observed m x := by
+  unfold observed
+  repeat (apply sum_nonneg; intro _)
+  exact term_nonneg ..
+
+-- The support of every Definition 5 law is the image of the packed panel (a) model.
+theorem support_iff (m : Mechanism K α β γ δ) (x : α × β × γ × δ) :
+    0 < observed m x ↔ reaches (pack m).out x := by
+  obtain ⟨a,b,c,d⟩ := x
+  let F := term m (a,b,c,d)
+  have n7 : ∀ w j u i l v, 0 ≤ m.ec.law.sum (F w j u i l v) :=
+    fun _ _ _ _ _ _ => sum_nonneg _ _ (fun _ => term_nonneg ..)
+  have n6 : ∀ w j u i l, 0 ≤ m.ev.law.sum fun v => m.ec.law.sum (F w j u i l v) :=
+    fun _ _ _ _ _ => sum_nonneg _ _ (fun _ => n7 ..)
+  have n5 : ∀ w j u i, 0 ≤ m.ed.law.sum fun l => m.ev.law.sum fun v =>
+      m.ec.law.sum (F w j u i l v) :=
+    fun _ _ _ _ => sum_nonneg _ _ (fun _ => n6 ..)
+  have n4 : ∀ w j u, 0 ≤ m.ea.law.sum fun i => m.ed.law.sum fun l => m.ev.law.sum fun v =>
+      m.ec.law.sum (F w j u i l v) :=
+    fun _ _ _ => sum_nonneg _ _ (fun _ => n5 ..)
+  have n3 : ∀ w j, 0 ≤ m.eu.law.sum fun u => m.ea.law.sum fun i => m.ed.law.sum fun l =>
+      m.ev.law.sum fun v => m.ec.law.sum (F w j u i l v) :=
+    fun _ _ => sum_nonneg _ _ (fun _ => n4 ..)
+  have n2 : ∀ w, 0 ≤ m.eb.law.sum fun j => m.eu.law.sum fun u => m.ea.law.sum fun i =>
+      m.ed.law.sum fun l => m.ev.law.sum fun v => m.ec.law.sum (F w j u i l v) :=
+    fun _ => sum_nonneg _ _ (fun _ => n3 ..)
+  constructor
+  · intro pos
+    obtain ⟨w,hw,pw,h⟩ := (sum_pos_iff _ _ n2).mp pos
+    obtain ⟨j,hj,pj,h⟩ := (sum_pos_iff _ _ (n3 w)).mp h
+    obtain ⟨u,hu,pu,h⟩ := (sum_pos_iff _ _ (n4 w j)).mp h
+    obtain ⟨i,hi,pi,h⟩ := (sum_pos_iff _ _ (n5 w j u)).mp h
+    obtain ⟨l,hl,pl,h⟩ := (sum_pos_iff _ _ (n6 w j u i)).mp h
+    obtain ⟨v,hv,pv,h⟩ := (sum_pos_iff _ _ (n7 w j u i l)).mp h
+    obtain ⟨k,hk,pk,h⟩ := (sum_pos_iff _ _ (term_nonneg m _ w j u i l v)).mp h
+    obtain ⟨ea,eb,ec,ed⟩ := (term_pos m a b c d w j u i l v k).mp h
+    refine ⟨(⟨u,hu,pu⟩,⟨i,hi,pi⟩,⟨l,hl,pl⟩),(⟨v,hv,pv⟩,⟨k,hk,pk⟩),(⟨w,hw,pw⟩,⟨j,hj,pj⟩),?_⟩
+    simp only [PanelA.out,pack,ea,eb,ec,ed]
+  · rintro ⟨⟨u,i,l⟩,⟨v,k⟩,⟨w,j⟩,e⟩
+    simp only [PanelA.out,pack,Prod.mk.injEq] at e
+    obtain ⟨ea,eb,ec,ed⟩ := e
+    subst ea eb ec ed
+    have t := (term_pos m _ _ _ _ w.val j.val u.val i.val l.val v.val k.val).mpr ⟨rfl,rfl,rfl,rfl⟩
+    apply (sum_pos_iff _ _ n2).mpr ⟨w.val,w.property.1,w.property.2,?_⟩
+    apply (sum_pos_iff _ _ (n3 _)).mpr ⟨j.val,j.property.1,j.property.2,?_⟩
+    apply (sum_pos_iff _ _ (n4 _ _)).mpr ⟨u.val,u.property.1,u.property.2,?_⟩
+    apply (sum_pos_iff _ _ (n5 _ _ _)).mpr ⟨i.val,i.property.1,i.property.2,?_⟩
+    apply (sum_pos_iff _ _ (n6 _ _ _ _)).mpr ⟨l.val,l.property.1,l.property.2,?_⟩
+    apply (sum_pos_iff _ _ (n7 _ _ _ _ _)).mpr ⟨v.val,v.property.1,v.property.2,?_⟩
+    exact (sum_pos_iff _ _ (term_nonneg m _ _ _ _ _ _ _)).mpr ⟨k.val,k.property.1,k.property.2,t⟩
+
+-- Consequences under Definition 5 itself.
+theorem corrected_excluded :
+    ¬ ∃ m : Mechanism K (Fin 3) Bool Bool Bool, ∀ x, 0 < observed m x ↔ x ∈ Corrected.corrected := by
+  rintro ⟨m,h⟩
+  exact Corrected.panelA_impossible (pack m) (fun x => (support_iff m x).symm.trans (h x))
+
+theorem separator_excluded :
+    ¬ ∃ m : Mechanism K (Fin 3) Bool Bool (Fin 3), ∀ x, 0 < observed m x ↔ x ∈ Separator.events := by
+  rintro ⟨m,h⟩
+  exact Separator.panelA_impossible (pack m) (fun x => (support_iff m x).symm.trans (h x))
+
+-- Reverse direction: a panel (a) model with finite positive sources and
+-- one-point private errors is a Definition 5 mechanism.
+def expand {U V W : Type} (g : PanelA α β γ δ U V W)
+    (su : Source K U) (sv : Source K V) (sw : Source K W) : Mechanism K α β γ δ where
+  eu := ⟨U,su⟩
+  ev := ⟨V,sv⟩
+  ew := ⟨W,sw⟩
+  ea := trivialNoise K
+  eb := trivialNoise K
+  ec := trivialNoise K
+  ed := trivialNoise K
+  U := U
+  V := V
+  W := W
+  u := id
+  v := id
+  w := id
+  A u v _ := g.a u v
+  B a w _ := g.b a w
+  C b v w _ := g.c b v w
+  D b c u _ := g.d b c u
+
+theorem expand_support {U V W : Type} (g : PanelA α β γ δ U V W)
+    (su : Source K U) (sv : Source K V) (sw : Source K W)
+    (pu : ∀ x ∈ su.states, 0 < su.prob x) (pv : ∀ x ∈ sv.states, 0 < sv.prob x)
+    (pw : ∀ x ∈ sw.states, 0 < sw.prob x) (x : α × β × γ × δ) :
+    0 < observed (expand g su sv sw) x ↔
+      ∃ u ∈ su.states, ∃ v ∈ sv.states, ∃ w ∈ sw.states, g.out u v w = x := by
+  rw [support_iff]
+  have one : (0 : K) < 1 := by grind
+  have unit : () ∈ (trivialNoise K).law.states ∧ 0 < (trivialNoise K).law.prob () :=
+    ⟨List.mem_singleton.mpr rfl,one⟩
+  constructor
+  · rintro ⟨⟨i,_,_⟩,⟨j,_⟩,⟨k,_⟩,e⟩
+    exact ⟨i.val,i.property.1,j.val,j.property.1,k.val,k.property.1,e⟩
+  · rintro ⟨u,hu,v,hv,w,hw,e⟩
+    exact ⟨(⟨u,hu,pu u hu⟩,⟨(),unit⟩,⟨(),unit⟩),(⟨v,hv,pv v hv⟩,⟨(),unit⟩),
+      (⟨w,hw,pw w hw⟩,⟨(),unit⟩),e⟩
+
+def half : Source K Bool :=
+  ⟨[false,true],fun _ => 1/2,by intro; grind,by simp only [weighted]; grind⟩
+
+def third : Source K (Fin 3) :=
+  ⟨[0,1,2],fun _ => 1/3,by intro; grind,by simp only [weighted]; grind⟩
+
+def printedModel : PanelA (Fin 3) Bool Bool Bool Bool (Fin 3) Bool where
+  a := Profile.aA
+  b := Profile.aB
+  c := Profile.aC
+  d := Profile.aD
+
+theorem printed_grid : ∀ a : Fin 3, ∀ b c d : Bool,
+    (∃ u ∈ [false,true], ∃ v ∈ [(0 : Fin 3),1,2], ∃ w ∈ [false,true],
+      printedModel.out u v w = (a,b,c,d)) ↔ (a,b,c,d) ∈ Profile.printed := by
+  decide +kernel
+
+-- The printed seven-event list is a Definition 5 support of panel (a).
+theorem printed_realized :
+    ∃ m : Mechanism K (Fin 3) Bool Bool Bool, ∀ x, 0 < observed m x ↔ x ∈ Profile.printed := by
+  have h2 : ∀ x ∈ (half : Source K Bool).states, 0 < (half : Source K Bool).prob x := by
+    intro _ _; simp only [half]; grind
+  have h3 : ∀ x ∈ (third : Source K (Fin 3)).states, 0 < (third : Source K (Fin 3)).prob x := by
+    intro _ _; simp only [third]; grind
+  refine ⟨expand printedModel half third half,?_⟩
+  rintro ⟨a,b,c,d⟩
+  rw [expand_support _ _ _ _ h2 h3 h2]
+  exact printed_grid a b c d
+
+end Figure32a.Alphabets
+
 namespace Figure32a.Restrict
 open Figure32a.Transfer
 
