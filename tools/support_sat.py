@@ -22,8 +22,26 @@ PANELS={
  'g':[('A','D'),('A','C'),('B','C','D')],
  'sat':[('A','B','C','D')],
 }
+def check_input(S, panel, card):
+    """Reject inputs outside the domain instead of encoding them."""
+    if panel not in PANELS: raise ValueError(f"unknown panel {panel!r}")
+    card=tuple(card)
+    if len(card)!=4 or not all(isinstance(c,int) and c>=1 for c in card):
+        raise ValueError(f"need four positive cardinalities, got {card!r}")
+    for e in S:
+        e=tuple(e)
+        if len(e)!=4: raise ValueError(f"event {e!r} needs exactly four entries")
+        if not all(isinstance(x,int) and 0<=x<c for x,c in zip(e,card)):
+            raise ValueError(f"event {e!r} lies outside cardinalities {card!r}")
+    return card
+
 def realizable(S, panel, card=(3,2,2,2)):
-    S=sorted(set(S)); k=len(S); lat=PANELS[panel]
+    card=check_input(S, panel, card)
+    S=sorted(set(tuple(e) for e in S))
+    # No normalized distribution has empty support. With k=0 the encoding
+    # would be an empty conjunction and report True, so answer directly.
+    if not S: return False
+    k=len(S); lat=PANELS[panel]
     card=dict(zip(ORDER,card)); n=[0]; cls=[]
     def new(): n[0]+=1; return n[0]
     latpar={v:[i for i,L in enumerate(lat) if v in L] for v in ORDER}
