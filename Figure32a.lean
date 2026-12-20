@@ -687,8 +687,10 @@ end Figure32a.Weighted
 
 namespace Figure32a.Weighted
 
--- Stochastic Figure 32(a) with every source active. U = (s,t) has a product
--- law. A sees U,V. B sees A,W. C sees B,V,W. D sees B,C,U.
+-- Stochastic submodel of Figure 32(a). U = (s,t) has a product law.
+-- A sees U,V. B sees A,W. C sees B,V,W. D sees B,C,U.
+-- In rescueModel only U and V carry randomness. W is fixed to false,
+-- and both B and C ignore W.
 structure FullModel where
   S : Row
   T : Row
