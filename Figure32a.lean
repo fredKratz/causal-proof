@@ -1764,3 +1764,223 @@ theorem lawC_excluded : ¬ Paper.Realizes lawC := by
   cases a <;> cases b <;> cases c <;> cases d <;> decide +kernel
 
 end Figure32a.Profile
+
+namespace Figure32a.Transfer
+
+variable {A B C D U V W : Type}
+
+structure PanelC (A B C D U V W : Type) where
+  a : U → V → A
+  b : A → W → B
+  c : B → V → C
+  d : B → C → U → W → D
+
+structure PanelA (A B C D U V W : Type) where
+  a : U → V → A
+  b : A → W → B
+  c : B → V → W → C
+  d : B → C → U → D
+
+def PanelC.out (g : PanelC A B C D U V W) (u : U) (v : V) (w : W) : A × B × C × D :=
+  let a := g.a u v
+  let b := g.b a w
+  let c := g.c b v
+  (a,b,c,g.d b c u w)
+
+def PanelA.out (g : PanelA A B C D U V W) (u : U) (v : V) (w : W) : A × B × C × D :=
+  let a := g.a u v
+  let b := g.b a w
+  let c := g.c b v w
+  (a,b,c,g.d b c u)
+
+def reaches {X : Type} (f : U → V → W → X) (x : X) : Prop :=
+  ∃ u v w, f u v w = x
+
+variable (g : PanelC A B C D U V W)
+
+-- At fixed u,b,c, which a values can occur?
+def active (u : U) (b : B) (c : C) (a : A) : Prop :=
+  ∃ v w, g.a u v = a ∧ g.b a w = b ∧ g.c b v = c
+
+-- Every d obtainable in this cell can accompany each active a in the full support.
+def Mixing : Prop :=
+  ∀ u b c a a' w, active g u b c a → active g u b c a' →
+    g.b a' w = b → reaches g.out (a,b,c,g.d b c u w)
+
+def usable (u : U) (b : B) (c : C) (r : W) : Prop :=
+  ∃ a, active g u b c a ∧ g.b a r = b
+
+noncomputable def selectW (u : U) (b : B) (c : C) (r : W) : W := by
+  classical
+  exact if usable g u b c r then r else
+    if h : ∃ s, usable g u b c s then Classical.choose h else r
+
+noncomputable def move : PanelA A B C D (U × W) V W where
+  a := fun p v => g.a p.1 v
+  b := g.b
+  c := fun b v _ => g.c b v
+  d := fun b c p => g.d b c p.1 (selectW g p.1 b c p.2)
+
+theorem coverage (x : A × B × C × D) (hx : reaches g.out x) :
+    reaches (move g).out x := by
+  obtain ⟨u,v,w,rfl⟩ := hx
+  refine ⟨(u,w),v,w,?_⟩
+  have h : usable g u (g.b (g.a u v) w) (g.c (g.b (g.a u v) w) v) w :=
+    ⟨_,⟨v,w,rfl,rfl,rfl⟩,rfl⟩
+  simp [PanelA.out,PanelC.out,move,selectW,h]
+
+theorem exact_iff : (∀ x, reaches (move g).out x ↔ reaches g.out x) ↔ Mixing g := by
+  constructor
+  · intro eq u b c a a' w ha ha' hb
+    obtain ⟨v,s,h1,h2,h3⟩ := ha
+    have h : usable g u b c w := ⟨a',ha',hb⟩
+    apply (eq _).mp
+    refine ⟨(u,w),v,s,?_⟩
+    simp [PanelA.out,move,h1,h2,h3,selectW,h]
+  · intro mix x
+    refine ⟨?_,coverage g x⟩
+    rintro ⟨⟨u,r⟩,v,w,rfl⟩
+    let a := g.a u v
+    let b := g.b a w
+    let c := g.c b v
+    have ha : active g u b c a := ⟨v,w,rfl,rfl,rfl⟩
+    have ex : ∃ s, usable g u b c s := ⟨w,a,ha,rfl⟩
+    have ok : usable g u b c (selectW g u b c r) := by
+      unfold selectW
+      split
+      · assumption
+      · exact Classical.choose_spec ex
+    obtain ⟨a',ha',hb⟩ := ok
+    exact mix u b c a a' _ ha ha' hb
+
+end Figure32a.Transfer
+
+namespace Figure32a.Separator
+open Figure32a.Transfer
+abbrev T := Fin 3
+abbrev Event := T × Bool × Bool × T
+
+def events : List Event :=
+  [(0,false,false,1),(0,true,false,0),(1,false,true,0),(1,true,false,1),
+   (1,true,false,2),(2,false,false,0),(2,true,false,1),(2,true,true,0)]
+
+def witness : PanelC T Bool Bool T Bool T Bool where
+  a := fun u v => if v = 2 then 1 else if u && v == 0 then 0 else 2
+  b := fun a w => if a = 0 then !w else w
+  c := fun b v => if b then v == 1 else v == 2
+  d := fun b c u w => if c then 0 else if b then
+    (if w then (if u then 2 else 1) else 0) else (if w then 1 else 0)
+
+theorem panelC_exact : ∀ a : T, ∀ b c : Bool, ∀ d : T,
+    (∃ u v w, witness.out u v w = (a,b,c,d)) ↔ (a,b,c,d) ∈ events := by
+  decide +kernel
+
+theorem zero_rules : ∀ b c d, (0,b,c,d) ∈ events →
+    c = false ∧ d = (if b then 0 else 1) := by decide +kernel
+
+theorem one_rules : ∀ b c d, (1,b,c,d) ∈ events →
+    c = !b ∧ (b = true → d ≠ 0) := by decide +kernel
+
+theorem two_rules : ∀ b c d, (2,b,c,d) ∈ events →
+    (b = false → c = false ∧ d = 0) ∧ (b = true → c = false → d = 1) := by
+  decide +kernel
+
+theorem panelA_impossible {U V W : Type} (g : PanelA T Bool Bool T U V W)
+    (h : ∀ x, reaches g.out x ↔ x ∈ events) : False := by
+  have hit (a : T) (b c : Bool) (d : T) (mem : (a,b,c,d) ∈ events) :
+      ∃ u v w, g.a u v = a ∧ g.b a w = b ∧ g.c b v w = c ∧ g.d b c u = d := by
+    obtain ⟨u,v,w,e⟩ := (h _).mpr mem
+    simp only [PanelA.out,Prod.mk.injEq] at e
+    rcases e with ⟨rfl,rfl,rfl,rfl⟩
+    exact ⟨u,v,w,rfl,rfl,rfl,rfl⟩
+  have run (u : U) (v : V) (w : W) (a : T) (b : Bool)
+      (ha : g.a u v = a) (hb : g.b a w = b) :
+      (a,b,g.c b v w,g.d b (g.c b v w) u) ∈ events := by
+    apply (h _).mp
+    exact ⟨u,v,w,by simp [PanelA.out,ha,hb]⟩
+  obtain ⟨u0,v0,w0,a0,b0,_,_⟩ := hit 0 false false 1 (by decide)
+  obtain ⟨_,_,wt,_,bt,_,_⟩ := hit 0 true false 0 (by decide)
+  obtain ⟨_,_,w1,_,b1,_,_⟩ := hit 1 false true 0 (by decide)
+  obtain ⟨u1,_,ws,_,bs,_,d1⟩ := hit 1 true false 2 (by decide)
+  obtain ⟨_,_,w2,_,b2,_,_⟩ := hit 2 false false 0 (by decide)
+  obtain ⟨_,vc,wc,ac,bc,cc,_⟩ := hit 2 true true 0 (by decide)
+  obtain ⟨ur,vr,wr,ar,br,cr,_⟩ := hit 2 true false 1 (by decide)
+  have labels : ∀ a : T, a = 0 ∨ a = 1 ∨ a = 2 := by decide +kernel
+  -- The row containing zero is entirely zero.
+  have row (v : V) : g.a u0 v = 0 := by
+    rcases labels (g.a u0 v) with e|e|e
+    · exact e
+    · obtain ⟨hc,hd⟩ := zero_rules _ _ _ (run u0 v0 wt 0 true a0 bt)
+      obtain ⟨hc',hd'⟩ := one_rules _ _ _ (run u0 v ws 1 true e bs)
+      rw [hc] at hd
+      rw [hc'] at hd'
+      exact False.elim (hd' rfl hd)
+    · obtain ⟨hc,hd⟩ := zero_rules _ _ _ (run u0 v0 w0 0 false a0 b0)
+      obtain ⟨hc',hd'⟩ := (two_rules _ _ _ (run u0 v w2 2 false e b2)).1 rfl
+      rw [hc] at hd
+      rw [hc'] at hd'
+      rw [hd'] at hd
+      contradiction
+  -- When 1 goes left, 0 goes right. The column vc then forces 2 left.
+  have right : g.b 0 w1 = true := by
+    cases e : g.b 0 w1 with
+    | true => rfl
+    | false =>
+      obtain ⟨u,v,_,ha,_,_,_⟩ := hit 1 false true 0 (by decide)
+      have x := (zero_rules _ _ _ (run u0 v w1 0 false (row v) e)).1
+      have y := (one_rules _ _ _ (run u v w1 1 false ha b1)).1
+      rw [x] at y
+      contradiction
+  have left : g.b 2 w1 = false := by
+    cases e : g.b 2 w1 with
+    | false => rfl
+    | true =>
+      have x := (zero_rules _ _ _ (run u0 vc w1 0 true (row vc) right)).1
+      rcases labels (g.a u1 vc) with z|z|z
+      · obtain ⟨hc,hd⟩ := zero_rules _ _ _ (run u1 vc wt 0 true z bt)
+        rw [hc,d1] at hd
+        contradiction
+      · cases t : g.b 1 wc with
+        | true =>
+          have q := (one_rules _ _ _ (run u1 vc wc 1 true z t)).1
+          rw [cc] at q
+          contradiction
+        | false =>
+          cases r : g.b 0 wc with
+          | true =>
+            have q := (zero_rules _ _ _ (run u0 vc wc 0 true (row vc) r)).1
+            rw [cc] at q
+            contradiction
+          | false =>
+            have q := (zero_rules _ _ _ (run u0 vc wc 0 false (row vc) r)).1
+            have y := (one_rules _ _ _ (run u1 vc wc 1 false z t)).1
+            rw [q] at y
+            contradiction
+      · have q := (two_rules _ _ _ (run u1 vc w1 2 true z e)).2 rfl x
+        rw [x,d1] at q
+        contradiction
+  rcases labels (g.a u1 vr) with e|e|e
+  · obtain ⟨hc,hd⟩ := zero_rules _ _ _ (run u1 vr wt 0 true e bt)
+    rw [hc,d1] at hd
+    contradiction
+  · have x := (one_rules _ _ _ (run u1 vr w1 1 false e b1)).1
+    have y := ((two_rules _ _ _ (run ur vr w1 2 false ar left)).1 rfl).1
+    rw [y] at x
+    contradiction
+  · have q := (two_rules _ _ _ (run u1 vr wr 2 true e br)).2 rfl cr
+    rw [cr,d1] at q
+    contradiction
+
+end Figure32a.Separator
+
+namespace Figure32a.Separator
+open Figure32a.Transfer
+
+theorem separation {U V W : Type} (g : PanelA T Bool Bool T U V W) :
+    ¬ ∀ x, reaches witness.out x ↔ reaches g.out x := by
+  intro eq
+  apply panelA_impossible g
+  rintro ⟨a,b,c,d⟩
+  exact (eq _).symm.trans (panelC_exact a b c d)
+
+end Figure32a.Separator
