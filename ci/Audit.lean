@@ -9,7 +9,8 @@ run_cmd do
   for decl in [``Figure32a.disjointCase, ``Figure32a.compatibleCase,
                ``Figure32a.conflictCase, ``Figure32a.triples,
                ``Figure32a.finish_ok, ``Figure32a.lift_exact,
-               ``Figure32a.figure32a_saturation] do
+               ``Figure32a.figure32a_saturation,
+               ``Figure32a.uniform_support, ``Figure32a.independent_support] do
     let axs ← Lean.collectAxioms decl
     for ax in axs do
       unless allowed.contains ax do
