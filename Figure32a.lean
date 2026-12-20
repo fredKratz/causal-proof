@@ -684,3 +684,74 @@ theorem example_needs_more_than_sharedC : ¬ SharedC overlapExample := by
     abc overlapExample true false false ≠ abc overlapExample false false false) e
 
 end Figure32a.Weighted
+
+namespace Figure32a.Weighted
+
+-- Stochastic Figure 32(a) with every source active. U = (s,t) has a product
+-- law. A sees U,V. B sees A,W. C sees B,V,W. D sees B,C,U.
+structure FullModel where
+  S : Row
+  T : Row
+  V : Row
+  W : Row
+  A : Bit → Bit → Bit → Row
+  B : Bit → Bit → Row
+  C : Bit → Bit → Bit → Row
+  D : Bit → Bit → Bit → Bit → Row
+
+def fullLaw (g : FullModel) : Law := fun a b c d =>
+  sum2 fun s => sum2 fun t => sum2 fun v => sum2 fun w =>
+    g.S.prob s * g.T.prob t * g.V.prob v * g.W.prob w *
+      (g.A s t v).prob a * (g.B a w).prob b * (g.C b v w).prob c *
+      (g.D b c s t).prob d
+
+-- A is fair, B = 0, D = A and C agrees with A with probability 3/5.
+def rescue : Law := fun a b c d =>
+  if b = false ∧ d = a then (if c = a then 3/10 else 2/10) else 0
+
+theorem rescue_valid : Distribution rescue := by
+  constructor
+  · intro a b c d
+    cases a <;> cases b <;> cases c <;> cases d <;> decide +kernel
+  · decide +kernel
+
+-- Both A values use both BC cells with B = 0.
+theorem rescue_overlap (a c : Bit) : 0 < abc rescue a false c := by
+  cases a <;> cases c <;> decide +kernel
+
+-- The conditional BC tables L (A = 0) and R (A = 1) satisfy
+-- L(0,0) + R(0,1) = 6/5 > 1, the inequality a plan model needs.
+theorem rescue_violates :
+    1 < abc rescue false false false / marginal rescue false +
+      abc rescue true false true / marginal rescue true := by
+  decide +kernel
+
+def bias : Row where
+  prob i := if i then 4/5 else 1/5
+  nn := by intro i; cases i <;> decide +kernel
+  total := by decide +kernel
+
+def fair : Row where
+  prob _ := 1/2
+  nn := by intro; decide +kernel
+  total := by decide +kernel
+
+-- s = 0: A = V, C = V and D reads C. s = 1: A = t and D reads t.
+def rescueModel : FullModel where
+  S := bias
+  T := fair
+  V := fair
+  W := point false
+  A s t v := point (if s then t else v)
+  B _ _ := point false
+  C _ v _ := point v
+  D _ c s t := point (if s then t else c)
+
+theorem rescue_realized : fullLaw rescueModel = rescue := by
+  funext a b c d
+  cases a <;> cases b <;> cases c <;> cases d <;> decide +kernel
+
+theorem rescue_full : ∃ g : FullModel, fullLaw g = rescue :=
+  ⟨rescueModel, rescue_realized⟩
+
+end Figure32a.Weighted
