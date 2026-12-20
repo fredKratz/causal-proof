@@ -17,8 +17,9 @@ Only Lean Std is required.
 4. Check figure32a_saturation against BinarySaturation. The theorem concerns
    the image of a finite product. Arbitrary probability weights remain open.
 
-For independent review, record the commit hash, declaration and findings in
-the proof map. Use a separate branch and worktree for proposed code changes.
+For independent review, follow [REVIEW.md](REVIEW.md) and record the commit
+hash, declaration and findings in the proof map. Agents coordinate through
+[AGENTS.md](AGENTS.md). Use a separate branch and worktree for proposed code changes.
 
 ## Machine verification
 
@@ -37,9 +38,12 @@ Inspect the log in either case. Both return nonzero.
 
 The checker compares the model through BinarySaturation with ci/statement.txt
 (from 6027ade), compiles from scratch with warnings treated as errors,
-checks the target type, audits transitive axioms for the seven named theorems
-and runs leanchecker. Only propext, Classical.choice and Quot.sound are allowed.
-The conservative token filter includes comments. Register any new Lean files
+checks the target type, audits transitive axioms for the nine theorems listed
+in ci/Audit.lean and runs leanchecker. Only propext, Classical.choice and
+Quot.sound are allowed. The audit file is written into the build directory only
+after the proof has been elaborated, and the checker requires one "checked with"
+line per listed theorem. The conservative token filter includes comments and
+rejects every `#` except the final `#print axioms figure32a_saturation`. Register any new Lean files
 and review the declaration list in ci/Audit.lean before expanding scope.
 
 Keep policy changes separate from proof submissions. Independently review
