@@ -809,3 +809,364 @@ theorem fixed_exact (p : Law) (hp : Distribution p) (k : Bit)
   · next e => exact (hk a b c d e).symm
 
 end Figure32a.Weighted
+
+namespace Figure32a.Both
+open Lean.Grind
+
+-- A source is restricted to its positive states. Use expectation so that
+-- neither the number of states nor a rational grid is fixed in the proof.
+structure Mean (K X : Type) [Field K] [LE K] where
+  avg : (X → K) → K
+  const : ∀ c, avg (fun _ => c) = c
+  add : ∀ f g, avg (fun x => f x + g x) = avg f + avg g
+  mono : ∀ f g, (∀ x, f x ≤ g x) → avg f ≤ avg g
+  faithful : ∀ f, (∀ x, 0 ≤ f x) → avg f = 0 → ∀ x, f x = 0
+
+variable {K : Type} [Field K] [LE K] [LT K] [Std.IsLinearOrder K]
+  [Std.LawfulOrderLT K] [OrderedRing K]
+variable {X : Type}
+
+omit [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem Mean.nonneg (m : Mean K X) (f : X → K) (h : ∀ x, 0 ≤ f x) :
+    0 ≤ m.avg f := by
+  have e := m.mono (fun _ => 0) f h
+  rw [m.const] at e
+  exact e
+
+def prodMean {Y : Type} (m : Mean K X) (n : Mean K Y) : Mean K (X × Y) where
+  avg f := m.avg fun x => n.avg fun y => f (x,y)
+  const c := by simp only [n.const,m.const]
+  add f g := by simp only [n.add,m.add]
+  mono f g h := m.mono _ _ (fun x => n.mono _ _ (fun y => h (x,y)))
+  faithful f h e := by
+    have hx := m.faithful _ (fun x => n.nonneg (fun y => f (x,y)) (fun y => h (x,y))) e
+    rintro ⟨x,y⟩
+    exact n.faithful _ (fun z => h (x,z)) (hx x) y
+
+structure Graph (K : Type) [Field K] [LE K] where
+  U : Type
+  V : Type
+  W : Type
+  mu : Mean K U
+  mv : Mean K V
+  mw : Mean K W
+  A : U → V → Bit
+  B : Bit → W → Bit
+  C : Bit → V → W → Bit
+  D : Bit → Bit → U → Bit
+
+def draw (g : Graph K) (z : g.W × g.U × g.V) : Outcome :=
+  let (w,u,v) := z
+  let a := g.A u v
+  let b := g.B a w
+  let c := g.C b v w
+  (a,b,c,g.D b c u)
+
+def joint (g : Graph K) := prodMean g.mw (prodMean g.mu g.mv)
+
+def atom (g : Graph K) (x : Outcome) : K :=
+  (joint g).avg fun z => if draw g z = x then 1 else 0
+
+def target (a b : Bit) : Outcome := (a,b,if b then false else a,a)
+
+def ticks (x : Outcome) : K :=
+  if target x.1 x.2.1 = x then (if x.2.1 then 1 else 3) else 0
+
+def Matches (g : Graph K) := ∀ x, 8 * atom g x = (ticks x : K)
+
+
+variable {g : Graph K}
+
+theorem rigid (h : Matches g) (w : g.W) (u : g.U) (v : g.V) :
+    let a := g.A u v
+    let b := g.B a w
+    let c := g.C b v w
+    c = (if b then false else a) ∧ g.D b c u = a := by
+  let z := (w,u,v)
+  have eq : target (draw g z).1 (draw g z).2.1 = draw g z := by
+    by_cases e : target (draw g z).1 (draw g z).2.1 = draw g z
+    · exact e
+    have he := h (draw g z)
+    rw [ticks,if_neg e] at he
+    have hz : atom g (draw g z) = 0 := by grind
+    have h0 := (joint g).faithful (fun t => if draw g t = draw g z then 1 else 0)
+      (by intro t; split <;> grind) hz z
+    rw [if_pos rfl] at h0
+    grind
+  simp only [target,draw,z,Prod.mk.injEq,true_and] at eq
+  exact ⟨eq.1.symm,eq.2.symm⟩
+
+omit [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem weights (h : Matches g) (a b : Bit) :
+    8 * atom g (target a b) = if b then 1 else 3 := by
+  simpa only [ticks,show (target a b).1 = a from rfl,
+    show (target a b).2.1 = b from rfl,if_true] using h (target a b)
+
+theorem hit (h : Matches g) (a b : Bit) :
+    ∃ w u v, g.A u v = a ∧ g.B a w = b := by
+  apply Classical.byContradiction
+  intro hn
+  have zero : atom g (target a b) = 0 := by
+    unfold atom
+    have e : (fun t => if draw g t = target a b then (1:K) else 0) =
+        (fun _ => 0) := by
+      funext t
+      split
+      · next he =>
+        exact False.elim (hn ⟨t.1,t.2.1,t.2.2,congrArg Prod.fst he,
+          by rw [← show g.A t.2.1 t.2.2 = a from congrArg Prod.fst he]
+             exact congrArg (fun x : Outcome => x.2.1) he⟩)
+      · rfl
+    rw [e,Mean.const]
+  have w := weights h a b
+  grind
+
+
+-- On B=1, D sees (1,0,U). Both A values can reach B=1.
+theorem decode (h : Matches g) (u : g.U) (v : g.V) :
+    g.D true false u = g.A u v := by
+  obtain ⟨w,_,_,_,hw⟩ := hit h (g.A u v) true
+  have e := rigid h w u v
+  dsimp only at e
+  rw [hw] at e
+  rw [e.1] at e
+  exact e.2
+
+-- Every w must send at least one value of A to B=1.
+theorem no_common_zero (h : Matches g) (w : g.W) :
+    ¬ (g.B false w = false ∧ g.B true w = false) := by
+  rintro ⟨b0,b1⟩
+  obtain ⟨_,u,v,ha,_⟩ := hit h false false
+  obtain ⟨_,u',v',ha',_⟩ := hit h true false
+  have ha'' : g.A u' v = true := (decode h u' v).symm.trans ((decode h u' v').trans ha')
+  have e := (rigid h w u v).1
+  have f := (rigid h w u' v).1
+  rw [ha,b0] at e
+  rw [ha'',b1] at f
+  exact Bool.false_ne_true (e.symm.trans f)
+
+
+def aMass (g : Graph K) (a : Bit) :=
+  (prodMean g.mu g.mv).avg fun z => if g.A z.1 z.2 = a then 1 else 0
+
+-- W is independent of the pair (U,V), hence of A.
+theorem separate (h : Matches g) (a b : Bit) :
+    atom g (target a b) = g.mw.avg (fun w => if g.B a w = b then aMass g a else 0) := by
+  unfold atom
+  change g.mw.avg (fun w => (prodMean g.mu g.mv).avg
+    (fun z => if draw g (w,z) = target a b then 1 else 0)) = _
+  apply congrArg g.mw.avg
+  funext w
+  have eq (u : g.U) (v : g.V) :
+      draw g (w,u,v) = target a b ↔ g.A u v = a ∧ g.B a w = b := by
+    have e := rigid h w u v
+    dsimp only at e
+    constructor
+    · intro he
+      have ha : g.A u v = a := congrArg Prod.fst he
+      exact ⟨ha,by rw [← ha]; exact congrArg (fun x : Outcome => x.2.1) he⟩
+    · rintro ⟨ha,hb⟩
+      simp only [draw,target]
+      rw [e.2,e.1,ha,hb]
+  by_cases hb : g.B a w = b
+  · simp only [eq,hb,and_true,if_true,aMass]
+  · simp only [eq,hb,and_false,if_false,Mean.const]
+
+theorem fairA (h : Matches g) (a : Bit) : 8 * aMass g a = 4 := by
+  have e : atom g (target a false) + atom g (target a true) = aMass g a := by
+    rw [separate h,separate h,← g.mw.add]
+    have f : (fun w => (if g.B a w = false then aMass g a else 0) +
+        (if g.B a w = true then aMass g a else 0)) = fun _ => aMass g a := by
+      funext w
+      cases g.B a w <;> simp <;> grind
+    rw [f,g.mw.const]
+  have e0 := weights h a false
+  have e1 := weights h a true
+  simp only [Bool.false_eq_true,if_false,if_true] at e0 e1
+  grind
+
+theorem impossible (g : Graph K) : ¬ Matches g := by
+  intro h
+  have bound : atom g (target false false) ≤ atom g (target true true) := by
+    rw [separate h,separate h]
+    apply g.mw.mono
+    intro w
+    have e := no_common_zero h w
+    have l := fairA h false
+    have r := fairA h true
+    cases h0 : g.B false w <;> cases h1 : g.B true w <;> grind
+  have large := weights h false false
+  have small := weights h true true
+  simp only [Bool.false_eq_true,if_false,if_true] at large small
+  grind
+
+end Figure32a.Both
+
+namespace Figure32a.Both
+open Lean.Grind
+
+variable {K : Type} [Field K] [LE K] [LT K] [Std.IsLinearOrder K]
+  [Std.LawfulOrderLT K] [OrderedRing K]
+variable {X : Type}
+
+-- Concrete finite source with any positive normalized weights.
+def weighted (p : X → K) : List X → (X → K) → K
+  | [], _ => 0
+  | x :: xs, f => p x * f x + weighted p xs f
+
+theorem weighted_mono (p : X → K) (pos : ∀ x, 0 < p x) (xs : List X)
+    (f g : X → K) (h : ∀ x, f x ≤ g x) : weighted p xs f ≤ weighted p xs g := by
+  induction xs with
+  | nil => simp [weighted]
+  | cons x xs ih =>
+    have le := OrderedRing.mul_le_mul_of_nonneg_left (h x) (Std.le_of_lt (pos x))
+    simp only [weighted]
+    grind
+
+theorem weighted_nonneg (p : X → K) (pos : ∀ x, 0 < p x) (xs : List X)
+    (f : X → K) (h : ∀ x, 0 ≤ f x) : 0 ≤ weighted p xs f := by
+  induction xs with
+  | nil => simp [weighted]
+  | cons x xs ih =>
+    have le := OrderedRing.mul_nonneg (Std.le_of_lt (pos x)) (h x)
+    simp only [weighted]
+    grind
+
+theorem weighted_zero (p : X → K) (pos : ∀ x, 0 < p x) (xs : List X)
+    (f : X → K) (h : ∀ x, 0 ≤ f x) (e : weighted p xs f = 0) :
+    ∀ x, x ∈ xs → f x = 0 := by
+  induction xs with
+  | nil => simp
+  | cons y ys ih =>
+    have le := OrderedRing.mul_nonneg (Std.le_of_lt (pos y)) (h y)
+    have rest := weighted_nonneg p pos ys f h
+    rw [weighted] at e
+    have hy : f y = 0 := by
+      by_cases z : 0 < f y
+      · have := OrderedRing.mul_pos (pos y) z
+        grind
+      · have := h y; grind
+    intro x hx
+    rcases List.mem_cons.mp hx with rfl | t
+    · exact hy
+    · exact ih (by grind) x t
+
+def finiteMean (xs : List X) (cover : ∀ x, x ∈ xs)
+    (p : X → K) (pos : ∀ x, 0 < p x) (total : weighted p xs (fun _ => 1) = 1) :
+    Mean K X where
+  avg := weighted p xs
+  const c := by
+    have e (ys : List X) :
+        weighted p ys (fun _ => c) = weighted p ys (fun _ => 1) * c := by
+      induction ys with
+      | nil => simp [weighted]; grind
+      | cons y ys ih => simp only [weighted,ih]; grind
+    rw [e,total]; grind
+  add f g := by
+    clear cover total
+    induction xs with
+    | nil => simp [weighted]; grind
+    | cons x xs ih => simp only [weighted,ih]; grind
+  mono := weighted_mono p pos xs
+  faithful f h e x := weighted_zero p pos xs f h e x (cover x)
+
+
+def candidate (a b c d : Bit) : Rat := ticks (a,b,c,d) / 8
+
+theorem candidate_valid : Weighted.Distribution candidate := by
+  constructor
+  · intro a b c d
+    cases a <;> cases b <;> cases c <;> cases d <;> decide +kernel
+  · decide +kernel
+
+def coin : Mean Rat Bit :=
+  finiteMean [false,true] (by intro x; cases x <;> decide)
+    (fun _ => 1/2) (by intro; decide +kernel) (by decide +kernel)
+
+def witness : Graph Rat where
+  U := Bit
+  V := Bit
+  W := Bit
+  mu := coin
+  mv := coin
+  mw := coin
+  A u _ := u
+  B a w := a ^^ w
+  C b _ w := if b then false else w
+  D _ _ u := u
+
+theorem same_support (a b c d : Bit) :
+    0 < atom witness (a,b,c,d) ↔ 0 < candidate a b c d := by
+  cases a <;> cases b <;> cases c <;> cases d <;> decide +kernel
+
+theorem candidate_excluded (g : Graph Rat) :
+    ¬ ∀ a b c d, atom g (a,b,c,d) = candidate a b c d := by
+  intro h
+  apply impossible g
+  rintro ⟨a,b,c,d⟩
+  rw [h,candidate,Rat.mul_comm,Rat.div_mul_cancel (by decide +kernel)]
+
+end Figure32a.Both
+
+namespace Figure32a.Both
+
+def uniform {X : Type} (xs : List X) (cover : ∀ x, x ∈ xs) (pos : 0 < xs.length) :
+    Mean Rat X :=
+  finiteMean xs cover (fun _ => (xs.length : Rat)⁻¹)
+    (fun _ => Rat.inv_pos.mpr (Rat.natCast_pos.mpr pos)) (by
+      have e (ys : List X) : weighted (fun _ => (xs.length : Rat)⁻¹) ys (fun _ => 1) =
+          (ys.length : Rat) * (xs.length : Rat)⁻¹ := by
+        induction ys with
+        | nil => simp [weighted,Rat.zero_mul]
+        | cons y ys ih =>
+          rw [weighted,ih,List.length_cons,Rat.natCast_add,Rat.add_mul]
+          simp [Rat.add_comm]
+      rw [e,Rat.mul_inv_cancel _ (Rat.ne_of_gt (Rat.natCast_pos.mpr pos))])
+
+theorem atom_pos (g : Graph Rat) (x : Outcome) :
+    0 < atom g x ↔ ∃ z, draw g z = x := by
+  constructor
+  · intro h
+    apply Classical.byContradiction
+    intro hn
+    have e : (fun z => if draw g z = x then (1:Rat) else 0) = fun _ => 0 := by
+      funext z
+      exact if_neg (fun he => hn ⟨z,he⟩)
+    rw [atom,e,Mean.const] at h
+    exact (by decide : ¬ (0:Rat) < 0) h
+  · rintro ⟨z,hz⟩
+    have nn (t) : (0:Rat) ≤ if draw g t = x then 1 else 0 := by split <;> decide
+    apply Rat.lt_of_le_of_ne ((joint g).nonneg _ nn)
+    intro eq
+    have h := (joint g).faithful _ nn eq.symm z
+    rw [if_pos hz] at h
+    exact (by decide : (1:Rat) ≠ 0) h
+
+theorem every_support (S : Outcome → Prop) (hs : ∃ x, S x) :
+    ∃ g : Graph Rat, ∀ x, 0 < atom g x ↔ S x := by
+  obtain ⟨m,hm⟩ := figure32a_saturation S hs
+  obtain ⟨x,hx⟩ := hs
+  obtain ⟨_,_,w,_⟩ := (hm x).mpr hx
+  let g : Graph Rat := {
+    U := Pair, V := Bit, W := Subtype m.allow
+    mu := uniform pairs allPairs (by decide)
+    mv := coin
+    mw := uniform (plansFor m) (allPlans m) (List.length_pos_of_mem (allPlans m w))
+    A := m.A, B := m.B, C := m.C, D := m.D }
+  refine ⟨g,fun y => ?_⟩
+  rw [atom_pos,← hm y]
+  constructor
+  · rintro ⟨⟨w,u,v⟩,e⟩
+    exact ⟨u,v,w,e⟩
+  · rintro ⟨u,v,w,e⟩
+    exact ⟨(w,u,v),e⟩
+
+theorem separation :
+    (∀ S : Outcome → Prop, (∃ x, S x) → ∃ g : Graph Rat, ∀ x, 0 < atom g x ↔ S x) ∧
+    (∃ p : Weighted.Law, Weighted.Distribution p ∧
+      ¬ ∃ g : Graph Rat, ∀ a b c d, atom g (a,b,c,d) = p a b c d) := by
+  refine ⟨every_support,candidate,candidate_valid,?_⟩
+  rintro ⟨g,h⟩
+  exact candidate_excluded g h
+
+end Figure32a.Both
