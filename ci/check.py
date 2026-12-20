@@ -36,7 +36,7 @@ def validate(source):
 
 def audit_decls(audit_source):
     """Declarations listed in the audit's for loop, in order."""
-    decls = re.findall(r"``(Figure32a\.[A-Za-z0-9_']+)", audit_source.split("for decl in",1)[1].split("do",1)[0])
+    decls = re.findall(r"``(Figure32a(?:\.[A-Za-z0-9_']+)+)", audit_source.split("for decl in",1)[1].split("do",1)[0])
     if not decls or len(set(decls)) != len(decls):
         raise Reject("audit declaration list is empty or repeated")
     return decls
