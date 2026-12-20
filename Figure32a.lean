@@ -308,3 +308,94 @@ theorem uniform_support (S : Outcome → Prop) (hs : ∃ x, S x) :
   exact Rat.mul_nonneg Rat.natCast_nonneg
     (Rat.le_of_lt (Rat.inv_pos.mpr (Rat.natCast_pos.mpr hp)))
 end Figure32a
+
+namespace Figure32a
+
+-- Distinguish plans by the ordered pair of their two responses.
+theorem plans_once (m : Model) : (plansFor m).Nodup := by
+  unfold plansFor List.Nodup
+  apply (List.pairwise_pmap _).mpr
+  apply List.Pairwise.imp (R := fun f g : Plans => f ≠ g)
+  · intro f g h _ _ e
+    exact h (congrArg Subtype.val e)
+  apply List.Pairwise.filter
+  apply List.Pairwise.imp (R := fun f g : Plans =>
+    (f false, f true) ≠ (g false, g true))
+  · intro f g h e
+    exact h (by rw [e])
+  apply (List.pairwise_map (f := fun f : Plans => (f false, f true))
+    (R := fun a b => a ≠ b)).mp
+  decide
+
+def cross {α β : Type} (xs : List α) (ys : List β) : List (α × β) :=
+  xs.flatMap fun x => ys.map (Prod.mk x)
+
+theorem cross_length {α β : Type} (xs : List α) (ys : List β) :
+    (cross xs ys).length = xs.length * ys.length := by
+  induction xs with
+  | nil => simp [cross]
+  | cons x xs ih =>
+    unfold cross at *
+    simp [ih,Nat.add_mul,Nat.add_comm]
+
+theorem cross_count {α β : Type} (xs : List α) (ys : List β)
+    (p : α → Bool) (q : β → Bool) :
+    (cross xs ys).countP (fun z => p z.1 && q z.2) = xs.countP p * ys.countP q := by
+  induction xs with
+  | nil => simp [cross]
+  | cons x xs ih =>
+    unfold cross at *
+    rw [List.flatMap_cons,List.countP_append,List.countP_map,ih,List.countP_cons]
+    cases e : p x <;> simp [Function.comp_def,e,Nat.add_mul,Nat.add_comm]
+
+
+def freq {α : Type} (xs : List α) (p : α → Bool) : Rat :=
+  (xs.countP p : Rat) / (xs.length : Rat)
+
+theorem cross_freq {α β : Type} (xs : List α) (ys : List β)
+    (p : α → Bool) (q : β → Bool) :
+    freq (cross xs ys) (fun z => p z.1 && q z.2) = freq xs p * freq ys q := by
+  unfold freq
+  rw [cross_count,cross_length,Rat.natCast_mul,Rat.natCast_mul]
+  have swap (a b c : Rat) : a * (b * c) = b * (a * c) := by
+    rw [← Rat.mul_assoc,Rat.mul_comm a b,Rat.mul_assoc]
+  simp only [Rat.div_def,Rat.inv_mul_rev,Rat.mul_assoc,Rat.mul_comm,swap]
+
+noncomputable def latent (m : Model) :=
+  cross pairs (cross [false,true] (plansFor m))
+
+theorem latent_draws (m : Model) :
+    (latent m).map (fun z => generate m z.1 z.2.1 z.2.2) = draws m := by
+  simp only [latent,cross,List.map_flatMap,List.map_map,Function.comp_def,draws]
+
+def Independent (m : Model) : Prop :=
+  ∀ (p : Pair → Bool) (q : Bit → Bool) (r : Subtype m.allow → Bool),
+    freq (latent m) (fun z => p z.1 && (q z.2.1 && r z.2.2)) =
+      freq pairs p * (freq [false,true] q * freq (plansFor m) r)
+
+theorem latent_independent (m : Model) : Independent m := by
+  intro p q r
+  rw [latent,cross_freq pairs (cross [false,true] (plansFor m)) p (fun z => q z.1 && r z.2),cross_freq]
+
+
+-- Use the actual product sample space for the visible distribution.
+noncomputable def observed (m : Model) :=
+  (latent m).map (fun z => generate m z.1 z.2.1 z.2.2)
+
+theorem independent_support (S : Outcome → Prop) (hs : ∃ x, S x) :
+    ∃ m : Model, 0 < (latent m).length ∧
+      (plansFor m).Nodup ∧ (∀ w : Subtype m.allow, w ∈ plansFor m) ∧
+      Independent m ∧
+      (outcomes.map (mass (observed m))).sum = 1 ∧
+      (∀ x, 0 ≤ mass (observed m) x) ∧
+      ∀ x, 0 < mass (observed m) x ↔ S x := by
+  obtain ⟨m,hpos,hnorm,hzero,hS⟩ := uniform_support S hs
+  have size : (draws m).length = (latent m).length := by
+    rw [← latent_draws,List.length_map]
+  rw [size] at hpos
+  refine ⟨m,hpos,plans_once m,allPlans m,latent_independent m,?_⟩
+  unfold observed
+  rw [latent_draws]
+  exact ⟨hnorm,hzero,hS⟩
+
+end Figure32a
