@@ -48,7 +48,9 @@ run_cmd do
                ``Figure32a.Paper.positive_atom, ``Figure32a.Paper.eq3_support,
                ``Figure32a.Paper.to_common, ``Figure32a.Paper.common_nonempty,
                ``Figure32a.Paper.same_binary_supports, ``Figure32a.Paper.scaled,
-               ``Figure32a.Paper.common_target, ``Figure32a.Paper.eq3_separation] do
+               ``Figure32a.Paper.common_target, ``Figure32a.Paper.eq3_separation,
+               ``Figure32a.Profile.printed_exact, ``Figure32a.Profile.lawC_exact,
+               ``Figure32a.Profile.lawC_excluded] do
     let axs ← Lean.collectAxioms decl
     for ax in axs do
       unless allowed.contains ax do
