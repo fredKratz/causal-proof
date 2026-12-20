@@ -1,0 +1,5 @@
+name = "causalproof"
+defaultTargets = ["Figure32a"]
+
+[[lean_lib]]
+name = "Figure32a"
