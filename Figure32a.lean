@@ -2512,3 +2512,215 @@ theorem panelC_restrict {A B C D U V W : Type} (g : PanelC A B C D U V W)
     exact ⟨⟨i,hi⟩,⟨i,hi⟩,⟨i,hi⟩,(same _ _ _).trans ((hw ⟨i,hi⟩).trans e)⟩
 
 end Figure32a.Restrict
+
+namespace Figure32a.ThreeNode
+open Lean.Grind Both Paper Classical
+
+variable {K : Type} [Field K] [LE K] [LT K] [Std.IsLinearOrder K]
+  [Std.LawfulOrderLT K] [OrderedRing K]
+
+-- The three-node structure A ↔ D (latent U), A ↔ C (latent V), C → D.
+-- Each node is a function of what it reads. Private errors are not needed
+-- for the construction below, so it also holds with them.
+structure Three (K : Type) [Field K] [LE K] where
+  U : Type
+  V : Type
+  su : Source K U
+  sv : Source K V
+  a : U → V → Bool
+  c : V → Bool
+  d : Bool → U → Bool
+
+-- Observed law of (a,c,d).
+def Three.law (m : Three K) (x : Bool × Bool × Bool) : K :=
+  m.sv.sum fun v => m.su.sum fun u =>
+    if (m.a u v, m.c v, m.d (m.c v) u) = x then 1 else 0
+
+def pairs : List (Bool × Bool) := [(false,false),(false,true),(true,false),(true,true)]
+
+section
+variable (p : Bool × Bool × Bool → K)
+
+-- Marginal of C.
+def marg (c : Bool) : K := p (false,c,false) + p (false,c,true) + p (true,c,false) + p (true,c,true)
+
+-- Conditional law of (A,D) given C = c, with a fixed default when P(c) = 0.
+noncomputable def given (c : Bool) (z : Bool × Bool) : K :=
+  if marg p c = 0 then (if z = (false,false) then 1 else 0) else p (z.1,c,z.2) / marg p c
+
+variable {p}
+variable (nn : ∀ x, 0 ≤ p x)
+include nn
+
+theorem marg_nonneg (c : Bool) : 0 ≤ marg p c := by
+  have := nn (false,c,false); have := nn (false,c,true)
+  have := nn (true,c,false); have := nn (true,c,true)
+  simp only [marg]; grind
+
+theorem given_nonneg (c : Bool) (z : Bool × Bool) : 0 ≤ given p c z := by
+  have m := marg_nonneg nn c
+  simp only [given]
+  split
+  · split <;> grind
+  · next h =>
+    have pos : 0 < marg p c := by grind
+    have := nn (z.1,c,z.2)
+    have cancel := Field.mul_inv_cancel h
+    have hi : 0 ≤ (marg p c)⁻¹ := by
+      by_cases e : (marg p c)⁻¹ ≤ 0
+      · have := OrderedRing.mul_le_mul_of_nonneg_left e (Std.le_of_lt pos)
+        grind
+      · grind
+    rw [Field.div_eq_mul_inv]
+    exact OrderedRing.mul_nonneg this hi
+
+omit [LE K] [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] nn in
+theorem given_sum (c : Bool) : weighted (given p c) pairs (fun _ => 1) = 1 := by
+  simp only [weighted,pairs,given]
+  split
+  · simp
+    grind
+  · next h =>
+    simp only [Field.div_eq_mul_inv]
+    have e := Field.mul_inv_cancel h
+    simp only [marg] at e h ⊢
+    grind
+
+theorem marg_given (a c d : Bool) : marg p c * given p c (a,d) = p (a,c,d) := by
+  simp only [given]
+  split
+  · next h =>
+    have := nn (false,c,false); have := nn (false,c,true)
+    have := nn (true,c,false); have := nn (true,c,true)
+    simp only [marg] at h
+    cases a <;> cases d <;> simp only [marg,h] <;> grind
+  · next h =>
+    rw [Field.div_eq_mul_inv]
+    have e := Field.mul_inv_cancel h
+    grind
+end
+
+-- U holds two independent draws of (A,D), one for each value of C.
+-- V holds the value of C. A and D read the draw selected by C.
+noncomputable def build (p : Bool × Bool × Bool → K) (nn : ∀ x, 0 ≤ p x)
+    (total : marg p false + marg p true = 1) : Three K where
+  U := (Bool × Bool) × (Bool × Bool)
+  V := Bool
+  su := ⟨cross pairs pairs, fun z => given p false z.1 * given p true z.2,
+    fun z => OrderedRing.mul_nonneg (given_nonneg nn false z.1) (given_nonneg nn true z.2),
+    by rw [weighted_cross]
+       have h0 := given_sum (p := p) false; have h1 := given_sum (p := p) true
+       simp only [weighted,pairs] at h0 h1 ⊢
+       grind⟩
+  sv := ⟨[false,true], marg p, marg_nonneg nn, by simp only [weighted]; grind⟩
+  a u v := (if v then u.2 else u.1).1
+  c v := v
+  d c u := (if c then u.2 else u.1).2
+
+-- Three-node lemma: the structure realizes every law on three binary nodes.
+theorem three_saturated (p : Bool × Bool × Bool → K) (nn : ∀ x, 0 ≤ p x)
+    (total : marg p false + marg p true = 1) :
+    ∃ m : Three K, ∀ x, m.law x = p x := by
+  refine ⟨build p nn total,?_⟩
+  rintro ⟨a,c,d⟩
+  have h0 := given_sum (p := p) false; have h1 := given_sum (p := p) true
+  have k := marg_given nn a c d
+  simp only [Three.law,build,Source.sum,weighted_cross]
+  simp only [weighted,pairs] at h0 h1 ⊢
+  cases a <;> cases c <;> cases d <;> simp <;> grind
+
+-- Panel (e) of Figure 32 at binary alphabets: arrows a→b, b→c, b→d, c→d and
+-- latents U1 {a,d}, U2 {a,c}, U3 {b,c}, U4 {b,d}. Each node is a function of
+-- its parents and latents; a private error can be folded into a latent the
+-- node reads, as in Paper.pack. The sum order (U2, U1, U3, U4) is immaterial.
+structure PanelE (K : Type) [Field K] [LE K] where
+  U1 : Type
+  U2 : Type
+  U3 : Type
+  U4 : Type
+  s1 : Source K U1
+  s2 : Source K U2
+  s3 : Source K U3
+  s4 : Source K U4
+  a : U1 → U2 → Bool
+  b : Bool → U3 → U4 → Bool
+  c : Bool → U2 → U3 → Bool
+  d : Bool → Bool → U1 → U4 → Bool
+
+def PanelE.out (m : PanelE K) (u1 : m.U1) (u2 : m.U2) (u3 : m.U3) (u4 : m.U4) :
+    Bool × Bool × Bool × Bool :=
+  let a := m.a u1 u2
+  let b := m.b a u3 u4
+  let c := m.c b u2 u3
+  (a,b,c,m.d b c u1 u4)
+
+def PanelE.law (m : PanelE K) (x : Bool × Bool × Bool × Bool) : K :=
+  m.s2.sum fun u2 => m.s1.sum fun u1 => m.s3.sum fun u3 => m.s4.sum fun u4 =>
+    if m.out u1 u2 u3 u4 = x then 1 else 0
+
+omit [LE K] [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem weighted_const_mul {X : Type} (q : X → K) (xs : List X) (k : K) (f : X → K) :
+    weighted q xs (fun x => k * f x) = k * weighted q xs f := by
+  induction xs with
+  | nil => simp only [weighted]; grind
+  | cons x xs ih => simp only [weighted,ih]; grind
+
+def unit : Source K Unit := ⟨[()],fun _ => 1,by intro; grind,by simp only [weighted]; grind⟩
+
+-- Panel (e) built from a three-node model, with B computed from A.
+def lift (m : Three K) (f : Bool → Bool) : PanelE K where
+  U1 := m.U
+  U2 := m.V
+  U3 := Unit
+  U4 := Unit
+  s1 := m.su
+  s2 := m.sv
+  s3 := unit
+  s4 := unit
+  a u v := m.a u v
+  b a _ _ := f a
+  c _ v _ := m.c v
+  d _ c u _ := m.d c u
+
+theorem lift_law (m : Three K) (f : Bool → Bool) (a b c d : Bool) :
+    (lift m f).law (a,b,c,d) = (if b = f a then 1 else 0) * m.law (a,c,d) := by
+  simp only [PanelE.law,Three.law,Source.sum,lift,unit,weighted]
+  rw [← weighted_const_mul]
+  congr 1; funext v
+  rw [← weighted_const_mul]
+  congr 1; funext u
+  simp only [PanelE.out]
+  by_cases hb : b = f a
+  · subst hb
+    by_cases e : (m.a u v, m.c v, m.d (m.c v) u) = (a,c,d)
+    · simp only [Prod.mk.injEq] at e
+      obtain ⟨e1,e2,e3⟩ := e
+      subst e1 e2
+      simp only [e3]
+      grind
+    · simp only [Prod.mk.injEq] at e
+      grind
+  · by_cases e : m.a u v = a
+    · subst e
+      simp only [hb]
+      grind
+    · grind
+
+-- Corollary: panel (e) realizes every binary law in which B is a function of A.
+theorem panelE_functional (p : Bool × Bool × Bool × Bool → K) (nn : ∀ x, 0 ≤ p x)
+    (f : Bool → Bool) (hf : ∀ a b c d, b ≠ f a → p (a,b,c,d) = 0)
+    (total : marg (fun y => p (y.1,f y.1,y.2.1,y.2.2)) false +
+      marg (fun y => p (y.1,f y.1,y.2.1,y.2.2)) true = 1) :
+    ∃ m : PanelE K, ∀ x, m.law x = p x := by
+  obtain ⟨t,ht⟩ := three_saturated _ (fun y => nn _) total
+  refine ⟨lift t f,?_⟩
+  rintro ⟨a,b,c,d⟩
+  rw [lift_law,ht]
+  by_cases hb : b = f a
+  · subst hb
+    grind
+  · rw [hf a b c d hb]
+    simp only [hb]
+    grind
+
+end Figure32a.ThreeNode
