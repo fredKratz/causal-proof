@@ -755,3 +755,55 @@ theorem rescue_full : ∃ g : FullModel, fullLaw g = rescue :=
   ⟨rescueModel, rescue_realized⟩
 
 end Figure32a.Weighted
+
+namespace Figure32a.Weighted
+
+def readBit (c s t : Bit) := if c then t else s
+
+def fixed (k : Bit) (v : Row) (f : Bit → Row) (h : Bit → Bit → Row) : FullModel where
+  S := f false
+  T := f true
+  V := v
+  W := point false
+  A s t c := point (readBit c s t)
+  B _ _ := point k
+  C _ c _ := point c
+  D _ c s t := h (readBit c s t) c
+
+theorem reduce_fixed (k : Bit) (v : Row) (f : Bit → Row) (h : Bit → Bit → Row)
+    (a b c d : Bit) :
+    fullLaw (fixed k v f h) a b c d =
+      if k = b then v.prob c * (f c).prob a * (h a c).prob d else 0 := by
+  have l := (f false).total
+  have r := (f true).total
+  by_cases e : k = b
+  · cases a <;> cases c <;> simp [fullLaw,fixed,point,sum2,readBit,e,
+      Rat.zero_add,Rat.add_zero] <;> grind
+  · simp [fullLaw,fixed,point,sum2,e,Rat.zero_add]
+
+theorem fixed_exact (p : Law) (hp : Distribution p) (k : Bit)
+    (hk : ∀ a b c d, k ≠ b → p a b c d = 0) :
+    ∃ g : FullModel, fullLaw g = p := by
+  let ac := fun c a => abc p a k c
+  have hn (c a) : 0 ≤ ac c a := abc_nn p hp a k c
+  have ht : sum2 (fun c => sum2 (ac c)) = 1 := by
+    have h := hp.total
+    have zero (a c d) := hk a (!k) c d (by cases k <;> decide)
+    cases k <;> simp only [Bool.not_true,Bool.not_false] at zero <;>
+      simp only [ac,marginal,ab,abc,sum2,zero] at h ⊢ <;> grind
+  let v : Row := ⟨fun c => sum2 (ac c),fun c => Rat.add_nonneg (hn c false) (hn c true),ht⟩
+  have f (c) := splitRow (ac c) (hn c)
+  have h (a c) := splitRow (p a k c) (hp.nn a k c)
+  refine ⟨fixed k v (fun c => Classical.choose (f c))
+    (fun a c => Classical.choose (h a c)),?_⟩
+  funext a b c d
+  rw [reduce_fixed]
+  split
+  · next e =>
+    subst b
+    dsimp only [v]
+    rw [Classical.choose_spec (f c) a]
+    exact Classical.choose_spec (h a c) d
+  · next e => exact (hk a b c d e).symm
+
+end Figure32a.Weighted
