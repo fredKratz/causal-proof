@@ -2365,24 +2365,27 @@ variable (G G' : Model K) (α β γ δ : Type) [DecidableEq α] [DecidableEq β]
 def Supp (S : α × β × γ × δ → Prop) : Prop :=
   ∃ p, G α β γ δ p ∧ ∀ x, 0 < p x ↔ S x
 
-def SameSupports : Prop := ∀ S, Supp G α β γ δ S ↔ Supp G' α β γ δ S
-def SameLaws : Prop := ∀ p, G α β γ δ p ↔ G' α β γ δ p
+-- Inclusion at one alphabet tuple, as in the element-wise order of Eq. (9).
+def SuppIncl : Prop := ∀ S, Supp G α β γ δ S → Supp G' α β γ δ S
+def LawIncl : Prop := ∀ p, G α β γ δ p → G' α β γ δ p
 end
 
+-- Conjecture 3 is the converse of Eq. (9): if a distribution is realizable
+-- by G but not by G', some support is realizable by G but not by G'.
 -- Interpretation A (fixed cardinalities): at every finite alphabet tuple,
--- equal sets of supports imply equal sets of laws.
+-- inclusion of supports implies inclusion of laws.
 def InterpA (G G' : Model K) : Prop :=
   ∀ (α β γ δ : Type) [DecidableEq α] [DecidableEq β] [DecidableEq γ] [DecidableEq δ],
     Enum α → Enum β → Enum γ → Enum δ →
-      SameSupports G G' α β γ δ → SameLaws G G' α β γ δ
+      SuppIncl G G' α β γ δ → LawIncl G G' α β γ δ
 
--- Interpretation B (profile): equal supports at every finite alphabet tuple
--- imply equal laws at every finite alphabet tuple.
+-- Interpretation B (profile): element-wise inclusion of supports at every
+-- finite alphabet tuple implies element-wise inclusion of laws.
 def InterpB (G G' : Model K) : Prop :=
   (∀ (α β γ δ : Type) [DecidableEq α] [DecidableEq β] [DecidableEq γ] [DecidableEq δ],
-    Enum α → Enum β → Enum γ → Enum δ → SameSupports G G' α β γ δ) →
+    Enum α → Enum β → Enum γ → Enum δ → SuppIncl G G' α β γ δ) →
   ∀ (α β γ δ : Type) [DecidableEq α] [DecidableEq β] [DecidableEq γ] [DecidableEq δ],
-    Enum α → Enum β → Enum γ → Enum δ → SameLaws G G' α β γ δ
+    Enum α → Enum β → Enum γ → Enum δ → LawIncl G G' α β γ δ
 
 -- Definition 5 for Figure 32(a), and one finite hidden parent of all four nodes.
 def fig32a : Model K := fun α β γ δ _ _ _ _ p =>
@@ -2410,19 +2413,21 @@ omit [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
 theorem common_iff (p : Outcome → K) : Paper.Common p ↔ saturated Bool Bool Bool Bool p :=
   Iff.rfl
 
-theorem binary_same_supports :
-    SameSupports (fig32a (K := K)) saturated Bool Bool Bool Bool := by
-  intro S
+theorem binary_supports_incl :
+    SuppIncl (saturated (K := K)) fig32a Bool Bool Bool Bool := by
+  intro S hS
   have e := same_binary_supports (K := K) S
   simp only [HasSupport,paper_iff,common_iff] at e
-  exact e
+  exact e.mpr hS
 
--- Task 4: Interpretation A fails for Figure 32(a) and the saturated structure.
-theorem not_interpA : ¬ InterpA (fig32a (K := K)) saturated := by
+-- Task 4: Interpretation A fails for G = saturated and G' = Figure 32(a).
+-- At binary alphabets every saturated support is a 32(a) support, but the
+-- four-atom law is saturated and not a 32(a) law.
+theorem not_interpA : ¬ InterpA (saturated (K := K)) fig32a := by
   intro h
-  have e := h Bool Bool Bool Bool enum_bool enum_bool enum_bool enum_bool binary_same_supports
+  have e := h Bool Bool Bool Bool enum_bool enum_bool enum_bool enum_bool binary_supports_incl
   have hc : saturated Bool Bool Bool Bool (fourAtoms (K := K)) := (common_iff _).mp common_target
-  exact (eq3_separation (K := K)).2.2 ((paper_iff _).mpr ((e _).mpr hc))
+  exact (eq3_separation (K := K)).2.2 ((paper_iff _).mpr (e _ hc))
 
 -- The corrected support is a saturated support.
 def correctedSource : Source K Corrected.Event :=
@@ -2441,16 +2446,17 @@ theorem corrected_saturated :
   · intro hx
     exact ⟨x,hx,by simp only [correctedSource]; grind,by simp only [id]; grind⟩
 
--- With the corrected support, Interpretation B holds for this pair: their supports already
--- differ at (3,2,2,2), so the hypothesis of Interpretation B fails.
-theorem supports_differ :
-    ¬ SameSupports (fig32a (K := K)) saturated (Fin 3) Bool Bool Bool := by
+-- With the corrected support, Interpretation B holds for this ordered pair:
+-- at (3,2,2,2) a saturated support is not a 32(a) support, so the
+-- hypothesis of Interpretation B fails.
+theorem supports_not_incl :
+    ¬ SuppIncl (saturated (K := K)) fig32a (Fin 3) Bool Bool Bool := by
   intro h
-  obtain ⟨p,⟨m,hm⟩,hs⟩ := (h _).mpr corrected_saturated
+  obtain ⟨p,⟨m,hm⟩,hs⟩ := h _ corrected_saturated
   exact corrected_excluded ⟨m,fun x => (by rw [hm]; exact hs x)⟩
 
-theorem interpB_pair : InterpB (fig32a (K := K)) saturated := by
+theorem interpB_pair : InterpB (saturated (K := K)) fig32a := by
   intro h
-  exact False.elim (supports_differ (h _ _ _ _ enum_three enum_bool enum_bool enum_bool))
+  exact False.elim (supports_not_incl (h _ _ _ _ enum_three enum_bool enum_bool enum_bool))
 
 end Figure32a.Interpretations
