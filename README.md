@@ -17,8 +17,9 @@ Only Lean Std is required.
 4. Check figure32a_saturation against BinarySaturation. The theorem concerns
    the image of a finite product. Arbitrary probability weights remain open.
 
-For independent review, record the commit hash, declaration and findings in
-the proof map. Use a separate branch and worktree for proposed code changes.
+For independent review, follow [REVIEW.md](REVIEW.md) and record the commit
+hash, declaration and findings in the proof map. Agents coordinate through
+[AGENTS.md](AGENTS.md). Use a separate branch and worktree for proposed code changes.
 
 ## Machine verification
 
