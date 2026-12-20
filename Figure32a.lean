@@ -1984,3 +1984,55 @@ theorem separation {U V W : Type} (g : PanelA T Bool Bool T U V W) :
   exact (eq _).symm.trans (panelC_exact a b c d)
 
 end Figure32a.Separator
+
+namespace Figure32a.Restrict
+open Figure32a.Transfer
+
+-- Witness restriction: a model of panel (a) with latents of any type and
+-- exactly the support S can be replaced by one whose latents are Fin S.length,
+-- with S[i] realized by the diagonal input (i,i,i).
+theorem panelA_restrict {A B C D U V W : Type} (g : PanelA A B C D U V W)
+    (S : List (A × B × C × D)) (h : ∀ x, reaches g.out x ↔ x ∈ S) :
+    ∃ g' : PanelA A B C D (Fin S.length) (Fin S.length) (Fin S.length),
+      (∀ x, reaches g'.out x ↔ x ∈ S) ∧ ∀ i : Fin S.length, g'.out i i i = S[i] := by
+  have wit (i : Fin S.length) : ∃ u v w, g.out u v w = S[i] :=
+    (h _).mpr (List.getElem_mem i.isLt)
+  let wu i := Classical.choose (wit i)
+  let wv i := Classical.choose (Classical.choose_spec (wit i))
+  let ww i := Classical.choose (Classical.choose_spec (Classical.choose_spec (wit i)))
+  have hw (i) : g.out (wu i) (wv i) (ww i) = S[i] :=
+    Classical.choose_spec (Classical.choose_spec (Classical.choose_spec (wit i)))
+  let g' : PanelA A B C D (Fin S.length) (Fin S.length) (Fin S.length) :=
+    ⟨fun u v => g.a (wu u) (wv v), fun a w => g.b a (ww w),
+     fun b v w => g.c b (wv v) (ww w), fun b c u => g.d b c (wu u)⟩
+  have same (u v w) : g'.out u v w = g.out (wu u) (wv v) (ww w) := rfl
+  refine ⟨g',fun x => ⟨?_,?_⟩,fun i => (same i i i).trans (hw i)⟩
+  · rintro ⟨u,v,w,e⟩
+    exact (h x).mp ⟨_,_,_,(same u v w).symm.trans e⟩
+  · intro hx
+    obtain ⟨i,hi,e⟩ := List.getElem_of_mem hx
+    exact ⟨⟨i,hi⟩,⟨i,hi⟩,⟨i,hi⟩,(same _ _ _).trans ((hw ⟨i,hi⟩).trans e)⟩
+
+theorem panelC_restrict {A B C D U V W : Type} (g : PanelC A B C D U V W)
+    (S : List (A × B × C × D)) (h : ∀ x, reaches g.out x ↔ x ∈ S) :
+    ∃ g' : PanelC A B C D (Fin S.length) (Fin S.length) (Fin S.length),
+      (∀ x, reaches g'.out x ↔ x ∈ S) ∧ ∀ i : Fin S.length, g'.out i i i = S[i] := by
+  have wit (i : Fin S.length) : ∃ u v w, g.out u v w = S[i] :=
+    (h _).mpr (List.getElem_mem i.isLt)
+  let wu i := Classical.choose (wit i)
+  let wv i := Classical.choose (Classical.choose_spec (wit i))
+  let ww i := Classical.choose (Classical.choose_spec (Classical.choose_spec (wit i)))
+  have hw (i) : g.out (wu i) (wv i) (ww i) = S[i] :=
+    Classical.choose_spec (Classical.choose_spec (Classical.choose_spec (wit i)))
+  let g' : PanelC A B C D (Fin S.length) (Fin S.length) (Fin S.length) :=
+    ⟨fun u v => g.a (wu u) (wv v), fun a w => g.b a (ww w),
+     fun b v => g.c b (wv v), fun b c u w => g.d b c (wu u) (ww w)⟩
+  have same (u v w) : g'.out u v w = g.out (wu u) (wv v) (ww w) := rfl
+  refine ⟨g',fun x => ⟨?_,?_⟩,fun i => (same i i i).trans (hw i)⟩
+  · rintro ⟨u,v,w,e⟩
+    exact (h x).mp ⟨_,_,_,(same u v w).symm.trans e⟩
+  · intro hx
+    obtain ⟨i,hi,e⟩ := List.getElem_of_mem hx
+    exact ⟨⟨i,hi⟩,⟨i,hi⟩,⟨i,hi⟩,(same _ _ _).trans ((hw ⟨i,hi⟩).trans e)⟩
+
+end Figure32a.Restrict
