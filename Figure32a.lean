@@ -2950,3 +2950,137 @@ theorem missing_in_g {n : Nat} (z : Labels Node n)
   exact ⟨hf,mt ((profile_iff _ _).mp e_to_f n e z) hf⟩
 
 end Figure32a.ProfileTest
+
+namespace Figure32a.ProfileTest
+open Node Classical
+variable {X : Node → Type} {n : Nat} (s : Fin n → Assignment X)
+
+-- Each observed A has exactly one available B in the designated set.
+structure Defaults (T : X b → Prop) : Prop where
+  cover : ∀ i, ∃ j, s j a = s i a ∧ T (s j b)
+  unique : ∀ i j, s i a = s j a → T (s i b) → T (s j b) → s i b = s j b
+
+variable (T : X b → Prop)
+
+theorem fallback (h : Defaults s T) :
+    ∃ (group : Fin n → X b) (col : X b → Fin n → X c) (pick : Fin n → X c → Fin n),
+      (∀ i, s (pick i (col (group i) i)) a = s i a) ∧
+      (∀ i, T (s i b) → pick i (col (group i) i) = i) ∧
+      ∀ i j, let k := pick i (col (group i) j)
+             T (s k b) ∧ s k b = group i ∧ s k c = col (group i) j := by
+  let base := fun i => if T (s i b) then i else choose (h.cover i)
+  have good (i) : s (base i) a = s i a ∧ T (s (base i) b) := by
+    unfold base
+    split
+    · exact ⟨rfl,by assumption⟩
+    · exact choose_spec (h.cover i)
+  let group := fun i => s (base i) b
+  let col := fun y j => if group j = y then s (base j) c else
+    if e : ∃ k, s k b = y then s (choose e) c else s j c
+  let pick := fun i (x : X c) => if s (base i) c = x then base i else
+    if e : ∃ k, s k b = group i ∧ s k c = x then choose e else base i
+  refine ⟨group,col,pick,?_,?_,?_⟩
+  · intro i
+    simp only [col,pick,if_pos rfl]
+    exact (good i).1
+  · intro i hi
+    simp [col,pick,base,hi]
+  · intro i j
+    have ex : ∃ k, s k b = group i ∧ s k c = col (group i) j := by
+      have avail : ∃ k, s k b = group i := ⟨base i,rfl⟩
+      simp only [col,dif_pos avail]
+      split
+      · exact ⟨base j,by assumption,rfl⟩
+      · exact ⟨choose avail,choose_spec avail,rfl⟩
+    have both : let k := pick i (col (group i) j)
+                s k b = group i ∧ s k c = col (group i) j := by
+      simp only [pick,dif_pos ex]
+      split
+      · exact ⟨rfl,by assumption⟩
+      · exact choose_spec ex
+    exact ⟨both.1.symm ▸ (show T (group i) from (good i).2),both⟩
+
+theorem defaults_test (h : Defaults s T) : Test E s := by
+  obtain ⟨group,col,pick,ha,hi,hp⟩ := fallback s T h
+  let base := fun t : Fin 4 → Fin n => pick (t 0) (col (group (t 0)) (t 1))
+  let fire := fun t : Fin 4 → Fin n =>
+    t 2 = t 3 ∧ ¬ T (s (t 2) b) ∧ s (base t) a = s (t 2) a
+  let r := fun t => if fire t then t 2 else base t
+  have ra (t) : s (r t) a = s (base t) a := by
+    unfold r
+    split
+    · next ht => exact ht.2.2.symm
+    · rfl
+  have off (t) (ht : ¬fire t) : T (s (r t) b) ∧ s (r t) c = col (s (r t) b) (t 1) := by
+    rw [show r t = base t from if_neg ht]
+    have q := hp (t 0) (t 1)
+    exact ⟨q.1,q.2.2.trans (congrArg (fun y => col y (t 1)) q.2.1.symm)⟩
+  have on (t) (ht : fire t) : ¬ T (s (r t) b) := by
+    rw [show r t = t 2 from if_pos ht]
+    exact ht.2.1
+  have sync (t u) (eq : s (r t) b = s (r u) b) : fire t ↔ fire u := by
+    constructor
+    · intro ht
+      apply Classical.byContradiction
+      intro hu
+      exact on t ht (eq.symm ▸ (off u hu).1)
+    · intro hu
+      apply Classical.byContradiction
+      intro ht
+      exact on u hu (eq ▸ (off t ht).1)
+  refine ⟨r,?_,?_⟩
+  · intro i
+    by_cases e : T (s i b)
+    · simp [r,fire,base,e,hi i e]
+    · simp [r,fire,base,e,ha i]
+  · intro i t u lat par
+    cases i with
+    | a =>
+      rw [ra,ra]
+      simp only [base,lat 0 (Or.inl rfl),lat 1 (Or.inr rfl)]
+    | b =>
+      have e := par a rfl
+      rw [ra,ra] at e
+      have ef : fire t ↔ fire u := by
+        simp only [fire,e,lat 2 (Or.inl rfl),lat 3 (Or.inr rfl)]
+      by_cases ht : fire t
+      · rw [show r t = t 2 from if_pos ht,show r u = u 2 from if_pos (ef.mp ht),lat 2 (Or.inl rfl)]
+      · exact h.unique _ _ (par a rfl) (off t ht).1 (off u (mt ef.mpr ht)).1
+    | c =>
+      have ef := sync t u (par b rfl)
+      by_cases ht : fire t
+      · rw [show r t = t 2 from if_pos ht,show r u = u 2 from if_pos (ef.mp ht),lat 2 (Or.inr rfl)]
+      · rw [(off t ht).2,(off u (mt ef.mpr ht)).2,par b rfl,lat 1 (Or.inl rfl)]
+    | d =>
+      have ef := sync t u (par b (Or.inl rfl))
+      by_cases ht : fire t
+      · have hu := ef.mp ht
+        rw [show r t = t 2 from if_pos ht,show r u = u 2 from if_pos hu,
+          ht.1,hu.1,lat 3 (Or.inr rfl)]
+      · have hu := mt ef.mpr ht
+        have q := par c (Or.inr rfl)
+        rw [show r t = base t from if_neg ht,show r u = base u from if_neg hu] at q
+        have ec := (hp (t 0) (t 1)).2.2.symm.trans (q.trans (hp (u 0) (u 1)).2.2)
+        rw [lat 0 (Or.inl rfl)] at ec
+        rw [show r t = base t from if_neg ht,show r u = base u from if_neg hu]
+        simp only [base,ec,lat 0 (Or.inl rfl)]
+
+end Figure32a.ProfileTest
+
+namespace Figure32a.ProfileTest
+open Node
+variable {X : Node → Type} {n : Nat} (s : Fin n → Assignment X)
+
+theorem defaults_realize (e : Fin n) (T : X b → Prop) (h : Defaults s T) :
+    Realizes E s := ofTest E s e (defaults_test s T h)
+
+theorem commonB_realize (e : Fin n) (y : X b)
+    (h : ∀ i, ∃ j, s j a = s i a ∧ s j b = y) : Realizes E s :=
+  defaults_realize s e (· = y) ⟨h,fun _ _ _ h1 h2 => h1.trans h2.symm⟩
+
+theorem functionalB_realize (e : Fin n)
+    (h : ∀ i j, s i a = s j a → s i b = s j b) : Realizes E s :=
+  defaults_realize s e (fun _ => True)
+    ⟨fun i => ⟨i,rfl,trivial⟩,fun i j ha _ _ => h i j ha⟩
+
+end Figure32a.ProfileTest
