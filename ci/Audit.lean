@@ -13,7 +13,14 @@ run_cmd do
                ``Figure32a.uniform_support, ``Figure32a.independent_support,
                ``Figure32a.Weighted.splitRow, ``Figure32a.Weighted.copy_iff,
                ``Figure32a.Weighted.disjoint_exact, ``Figure32a.Weighted.marginalize,
-               ``Figure32a.Weighted.weighted_disjoint] do
+               ``Figure32a.Weighted.weighted_disjoint,
+               ``Figure32a.Weighted.revealA, ``Figure32a.Weighted.extendD,
+               ``Figure32a.Weighted.abc_nn, ``Figure32a.Weighted.ab_nn,
+               ``Figure32a.Weighted.flip_exact, ``Figure32a.Weighted.sharedC_exact,
+               ``Figure32a.Weighted.example_valid, ``Figure32a.Weighted.example_flip,
+               ``Figure32a.Weighted.overlap_separation,
+               ``Figure32a.Weighted.example_all_pairs,
+               ``Figure32a.Weighted.example_needs_more_than_sharedC] do
     let axs ← Lean.collectAxioms decl
     for ax in axs do
       unless allowed.contains ax do
