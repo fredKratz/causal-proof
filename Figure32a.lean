@@ -2724,3 +2724,229 @@ theorem panelE_functional (p : Bool × Bool × Bool × Bool → K) (nn : ∀ x, 
     grind
 
 end Figure32a.ThreeNode
+
+namespace Figure32a.ProfileTest
+
+-- A directed parent relation and the incidence of independent hidden sources.
+-- Use acyclic visible parents for causal semantics.
+structure Shape (N L : Type) where
+  parent : N → N → Prop
+  reads : N → L → Prop
+
+variable {N L : Type} (G : Shape N L) {X : N → Type} {n : Nat}
+abbrev Assignment (X : N → Type) := (i : N) → X i
+abbrev Grid (H : L → Type) := (l : L) → H l
+abbrev Input (H : L → Type) (X : N → Type) (i : N) :=
+  ((l : {l // G.reads i l}) → H l.val) × ((j : {j // G.parent i j}) → X j.val)
+
+def input {H : L → Type} (i : N) (t : Grid H) (x : Assignment X) : Input G H X i :=
+  (fun l => t l.val, fun j => x j.val)
+
+-- Exact image of a full product, with a local response at every node.
+def Realizes (s : Fin n → Assignment X) : Prop :=
+  ∃ (H : L → Type) (out : Grid H → Assignment X)
+    (f : (i : N) → Input G H X i → X i),
+    (∀ t i, f i (input G i t (out t)) = out t i) ∧
+    (∀ t, ∃ e, out t = s e) ∧ (∀ e, ∃ t, out t = s e)
+
+-- Only equality of labels within each visible column is used.
+def Test (s : Fin n → Assignment X) : Prop :=
+  ∃ r : (L → Fin n) → Fin n,
+    (∀ e, s (r (fun _ => e)) = s e) ∧
+    ∀ i t u, (∀ l, G.reads i l → t l = u l) →
+      (∀ j, G.parent i j → s (r t) j = s (r u) j) →
+      s (r t) i = s (r u) i
+
+theorem toTest (s : Fin n → Assignment X) (h : Realizes G s) : Test G s := by
+  obtain ⟨H,out,f,law,inside,cover⟩ := h
+  let w := fun e => Classical.choose (cover e)
+  let pick := fun t => Classical.choose (inside t)
+  let sub := fun (t : L → Fin n) (l : L) => w (t l) l
+  let r := fun t => pick (sub t)
+  have hr (t) : s (r t) = out (sub t) := (Classical.choose_spec (inside (sub t))).symm
+  refine ⟨r, fun e => (hr _).trans (Classical.choose_spec (cover e)), ?_⟩
+  intro i t u hl hp
+  rw [hr,hr]
+  have eq : input G i (sub t) (out (sub t)) = input G i (sub u) (out (sub u)) := by
+    apply Prod.ext
+    · funext l
+      change w (t l.val) l.val = w (u l.val) l.val
+      rw [hl _ l.property]
+    · funext j
+      have e := hp _ j.property
+      rw [hr,hr] at e
+      exact e
+  exact (law _ i).symm.trans ((congrArg (f i) eq).trans (law _ i))
+
+-- Extend a response on reached inputs by any default elsewhere.
+private theorem factor {P Q R : Type} (x : P → Q) (y : P → R) (d : R)
+    (h : ∀ t u, x t = x u → y t = y u) :
+    ∃ f : Q → R, ∀ t, f (x t) = y t := by
+  classical
+  refine ⟨fun q => if e : ∃ t, x t = q then y (Classical.choose e) else d, ?_⟩
+  intro t
+  have e : ∃ u, x u = x t := ⟨t,rfl⟩
+  simp only [dif_pos e]
+  exact h _ _ (Classical.choose_spec e)
+
+theorem ofTest (s : Fin n → Assignment X) (e : Fin n) (h : Test G s) : Realizes G s := by
+  obtain ⟨r,diag,locality⟩ := h
+  let H : L → Type := fun _ => Fin n
+  let out := fun t : Grid H => s (r t)
+  have node (i : N) : ∃ f : Input G H X i → X i,
+      ∀ t, f (input G i t (out t)) = out t i := by
+    apply factor (fun t => input G i t (out t)) (fun t => out t i) (s e i)
+    intro t u eq
+    apply locality
+    · intro l hl
+      exact congrFun (congrArg Prod.fst eq) ⟨l,hl⟩
+    · intro j hj
+      exact congrFun (congrArg Prod.snd eq) ⟨j,hj⟩
+  exact ⟨H,out,fun i => Classical.choose (node i),
+    fun t i => Classical.choose_spec (node i) t,
+    fun t => ⟨r t,rfl⟩,fun a => ⟨fun _ => a,diag a⟩⟩
+
+theorem realizes_iff (s : Fin n → Assignment X) (e : Fin n) :
+    Realizes G s ↔ Test G s := ⟨toTest G s,ofTest G s e⟩
+
+end Figure32a.ProfileTest
+
+namespace Figure32a.ProfileTest
+
+variable {N L M : Type} {X Y : N → Type} {n : Nat}
+
+def SameColumns (s : Fin n → Assignment X) (z : Fin n → Assignment Y) : Prop :=
+  ∀ i a b, s a i = s b i ↔ z a i = z b i
+
+theorem relabel (G : Shape N L) {s : Fin n → Assignment X} {z : Fin n → Assignment Y}
+    (h : SameColumns s z) (hs : Test G s) : Test G z := by
+  obtain ⟨r,diag,rule⟩ := hs
+  refine ⟨r,?_,?_⟩
+  · intro a
+    funext i
+    exact (h i _ _).mp (congrFun (diag a) i)
+  · intro i t u hl hp
+    exact (h i _ _).mp (rule i t u hl (fun j hj => (h j _ _).mpr (hp j hj)))
+
+abbrev Labels (N : Type) (n : Nat) := Fin n → N → Fin n
+
+theorem compress (s : Fin n → Assignment X) :
+    ∃ z : Labels N n, SameColumns s (Y := fun _ => Fin n) z := by
+  have ex (i : N) (x : X i) (h : ∃ a, s a i = x) : ∃ a, s a i = x := h
+  let z := fun (a : Fin n) (i : N) => Classical.choose (ex i (s a i) ⟨a,rfl⟩)
+  have hz (a i) : s (z a i) i = s a i := Classical.choose_spec (ex i (s a i) ⟨a,rfl⟩)
+  refine ⟨z,?_⟩
+  intro i a b
+  constructor
+  · intro eq
+    have key : (⟨s a i,⟨a,rfl⟩⟩ : {x : X i // ∃ k, s k i = x}) = ⟨s b i,⟨b,rfl⟩⟩ :=
+      Subtype.ext eq
+    exact congrArg (fun x => Classical.choose (ex i x.val x.property)) key
+  · intro eq
+    exact (hz a i).symm.trans ((congrArg (fun k => s k i) eq).trans (hz b i))
+
+variable (G : Shape N L) (H : Shape N M)
+
+-- Compare exact nonempty finite supports for every choice of visible types.
+def ProfileIncl : Prop :=
+  ∀ (X : N → Type) (n : Nat), Fin n → ∀ s : Fin n → Assignment X,
+    Realizes G s → Realizes H s
+
+-- For finite N,L,M each fixed n has only finitely many tables and tests.
+def TableIncl : Prop :=
+  ∀ (n : Nat), Fin n → ∀ z : Labels N n,
+    Test G (X := fun _ => Fin n) z → Test H (X := fun _ => Fin n) z
+
+theorem profile_iff : ProfileIncl G H ↔ TableIncl G H := by
+  constructor
+  · intro incl n e z hz
+    exact toTest H _ (incl _ n e _ (ofTest G _ e hz))
+  · intro incl X n e s hs
+    obtain ⟨z,h⟩ := compress s
+    have hz := incl n e z (relabel G h (toTest G s hs))
+    exact ofTest H s e (relabel H (X := fun _ => Fin n) (s := z)
+      (fun i a b => (h i a b).symm) hz)
+
+end Figure32a.ProfileTest
+
+namespace Figure32a.ProfileTest
+
+variable {N L M P : Type} {G : Shape N L} {H : Shape N M} {J : Shape N P}
+
+theorem chain (gh : ProfileIncl G H) (hj : ProfileIncl H J) : ProfileIncl G J :=
+  fun X n e s h => hj X n e s (gh X n e s h)
+
+-- Several old sources may use the same new coordinate. The diagonal survives.
+theorem embed (f : L → M)
+    (hp : ∀ i j, G.parent i j → H.parent i j)
+    (hl : ∀ i l, G.reads i l → H.reads i (f l)) : ProfileIncl G H := by
+  apply (profile_iff G H).mpr
+  intro n _ z h
+  obtain ⟨r,diag,rule⟩ := h
+  refine ⟨fun t => r (fun l => t (f l)),diag,?_⟩
+  intro i t u same parents
+  exact rule i _ _ (fun l h => same _ (hl i l h)) (fun j h => parents _ (hp i j h))
+
+def common (N : Type) : Shape N Unit := ⟨fun _ _ => False, fun _ _ => True⟩
+
+theorem top (G : Shape N L) : ProfileIncl G (common N) := by
+  apply (profile_iff _ _).mpr
+  intro n _ z _
+  refine ⟨fun t => t (),fun _ => rfl,?_⟩
+  intro i t u same _
+  exact congrArg (fun k => z k i) (same () trivial)
+
+inductive Node where
+  | a | b | c | d
+open Node
+
+def arrows (i j : Node) : Prop :=
+  match i with
+  | a => False
+  | b => j = a
+  | c => j = b
+  | d => j = b ∨ j = c
+
+-- Sources in order AD, AC, BC, BD, CD. The last panel combines BC, BD, CD.
+def E : Shape Node (Fin 4) := ⟨arrows, fun i l => match i with
+  | a => l = 0 ∨ l = 1
+  | b => l = 2 ∨ l = 3
+  | c => l = 1 ∨ l = 2
+  | d => l = 0 ∨ l = 3⟩
+
+def F : Shape Node (Fin 5) := ⟨arrows, fun i l => match i with
+  | a => l = 0 ∨ l = 1
+  | b => l = 2 ∨ l = 3
+  | c => l = 1 ∨ l = 2 ∨ l = 4
+  | d => l = 0 ∨ l = 3 ∨ l = 4⟩
+
+def G32 : Shape Node (Fin 3) := ⟨arrows, fun i l => match i with
+  | a => l = 0 ∨ l = 1
+  | b => l = 2
+  | c => l = 1 ∨ l = 2
+  | d => l = 0 ∨ l = 2⟩
+
+theorem e_to_f : ProfileIncl E F := by
+  apply embed (fun l : Fin 4 => l.castSucc) (fun _ _ h => h)
+  intro i
+  cases i <;> unfold E F <;> decide +kernel
+
+theorem f_to_g : ProfileIncl F G32 := by
+  apply embed (G := F) (H := G32) (fun l : Fin 5 => if l = 0 then 0 else if l = 1 then 1 else 2)
+    (fun _ _ h => h)
+  intro i
+  cases i <;> unfold F G32 <;> decide +kernel
+
+theorem all_targets (h : ProfileIncl (common Node) E) (src : Shape Node L) :
+    ProfileIncl src E ∧ ProfileIncl src F ∧ ProfileIncl src G32 := by
+  have e := chain (top src) h
+  have f := chain e e_to_f
+  exact ⟨e,f,chain f f_to_g⟩
+
+theorem missing_in_g {n : Nat} (z : Labels Node n)
+    (h : ¬ Test G32 (X := fun _ => Fin n) z) (e : Fin n) :
+    ¬ Test F (X := fun _ => Fin n) z ∧ ¬ Test E (X := fun _ => Fin n) z := by
+  have hf := mt ((profile_iff _ _).mp f_to_g n e z) h
+  exact ⟨hf,mt ((profile_iff _ _).mp e_to_f n e z) hf⟩
+
+end Figure32a.ProfileTest
