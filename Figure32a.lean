@@ -3789,3 +3789,314 @@ theorem request_realizes (e : Fin n) (ok : Cover s p q) : Realizes E s :=
   ofTest E s e (request_test s p q ok)
 
 end Figure32a.Request
+
+namespace Figure32a.Color
+open ProfileTest Node Mixed Classical
+variable {X : Node → Type} {n : Nat} (s : Fin n → Assignment X) (p q : X b)
+
+def flex (i : Fin n) := ¬ forced s i (s i b)
+
+-- Edges join different flexible A labels sharing an observed BC pair.
+def Proper (color : X a → Bool) : Prop :=
+  ∀ i j, flex s i → flex s j → s i b = s j b → s i c = s j c →
+    color (s i a) = color (s j a) → s i a = s j a
+
+theorem same_flex {i j : Fin n} (ha : s i a = s j a) (fi : flex s i) : flex s j := by
+  intro fj
+  apply fi
+  intro k hk
+  exact (fj k (hk.trans ha)).trans (fj i ha).symm
+
+def candidates (y : X b) (x : X c) (k : Fin n) :=
+  s k b = y ∧ s k c = x ∧ flex s k
+
+-- Give a column a flexible label at its own BC if possible. Otherwise
+-- all labels there are forced, and the choice depends only on BC.
+noncomputable def mainAt (y : X b) (x : X c) (dflt : Fin n) :=
+  if h : ∃ k, candidates s y x k then choose h else
+  if h : ∃ k, s k b = y ∧ s k c = x then choose h else dflt
+
+noncomputable def main (j : Fin n) :=
+  if flex s j then j else mainAt s (s j b) (s j c) j
+
+theorem main_bc (j : Fin n) : s (main s j) b = s j b ∧ s (main s j) c = s j c := by
+  have h : ∃ k, s k b = s j b ∧ s k c = s j c := ⟨j,rfl,rfl⟩
+  unfold main
+  split
+  · exact ⟨rfl,rfl⟩
+  · unfold mainAt
+    split
+    · next e => exact ⟨(choose_spec e).1,(choose_spec e).2.1⟩
+    · exact choose_spec h
+
+theorem main_locked (j : Fin n) (h : forced s (main s j) (s (main s j) b)) :
+    (¬ ∃ k, candidates s (s j b) (s j c) k) ∧
+    ∀ dflt, main s j = mainAt s (s j b) (s j c) dflt := by
+  have fj : ¬ flex s j := by
+    intro e
+    rw [show main s j = j from if_pos e] at h
+    exact e h
+  have none : ¬ ∃ k, candidates s (s j b) (s j c) k := by
+    intro e
+    have eq : main s j = choose e := by simp [main,fj,mainAt,e]
+    rw [eq] at h
+    exact (choose_spec e).2.2 h
+  have ex : ∃ k, s k b = s j b ∧ s k c = s j c := ⟨j,rfl,rfl⟩
+  exact ⟨none,fun _ => by simp [main,fj,mainAt,none,ex]⟩
+
+-- Column response for C. On the column's own side preserve its original C.
+noncomputable def col (j : Fin n) (y : X b) : X c :=
+  if s j b = y then s j c else
+  if e : has s (main s j) y then s (choose e) c else s j c
+
+theorem col_fit (j : Fin n) (y : X b) (e : has s (main s j) y) :
+    fits s (main s j) y (col s j y) := by
+  unfold col
+  split
+  · next h => exact ⟨_,rfl,(main_bc s j).1.trans h,(main_bc s j).2⟩
+  · exact ⟨_,(choose_spec e).1,(choose_spec e).2,rfl⟩
+
+def overrideAt (i j : Fin n) := forced s i (s i b) ∧ has s (main s j) (s i b) ∧
+  col s j (s i b) = s i c
+
+noncomputable def label (i j : Fin n) := if overrideAt s i j then i else main s j
+
+theorem label_diag (i : Fin n) : label s i i = i := by
+  by_cases e : flex s i
+  · simp [label,main,e]
+  · have f : forced s i (s i b) := Classical.byContradiction e
+    have t : overrideAt s i i :=
+      ⟨f,⟨_,rfl,(main_bc s i).1⟩,by simp [col]⟩
+    exact if_pos t
+
+variable (color : X a → Bool)
+-- B uses the side requested by Z for its own color and the opposite side
+-- for the other color. Forced labels always use their unique side.
+noncomputable def side (l z : Fin n) :=
+  if flex s l then
+    if color (s l a) = color (s z a) then s z b else if s z b = p then q else p
+  else s l b
+
+theorem side_local {i j : Fin n} (z : Fin n) (ha : s i a = s j a) :
+    side s p q color i z = side s p q color j z := by
+  by_cases f : flex s i
+  · simp [side,f,same_flex s ha f,ha]
+  · have fi : forced s i (s i b) := Classical.byContradiction f
+    have fj : ¬ flex s j := fun g => f (same_flex s ha.symm g)
+    simp only [side,if_neg f,if_neg fj]
+    exact (fi j ha.symm).symm
+
+theorem side_has (bin : ∀ i, s i b = p ∨ s i b = q) (l z : Fin n) :
+    has s l (side s p q color l z) := by
+  unfold side
+  split
+  · next f =>
+    have ex : ∃ k, s k a = s l a ∧ s k b ≠ s l b := by
+      apply Classical.byContradiction
+      exact fun t => f (fun k h => Classical.byContradiction (fun u => t ⟨k,h,u⟩))
+    obtain ⟨k,hk,ne⟩ := ex
+    have := bin k
+    have := bin l
+    have := bin z
+    unfold has
+    grind
+  · exact ⟨l,rfl,rfl⟩
+
+theorem side_color (diff : p ≠ q) (i j z : Fin n) (fi : flex s i) (fj : flex s j)
+    (eq : side s p q color i z = side s p q color j z) :
+    color (s i a) = color (s j a) := by
+  simp only [side,if_pos fi,if_pos fj] at eq
+  cases hi : color (s i a) <;> cases hj : color (s j a) <;> cases hz : color (s z a) <;> grind
+
+-- A forced main label is canonical at any BC it can produce.
+theorem locked_at (j : Fin n) (y : X b) (x : X c) (fit : fits s (main s j) y x)
+    (cx : col s j y = x) (f : ¬ flex s (main s j)) :
+    (¬ ∃ k, candidates s y x k) ∧ ∀ dflt, main s j = mainAt s y x dflt := by
+  have force : forced s (main s j) (s (main s j) b) := Classical.byContradiction f
+  obtain ⟨k,hk,hb,_⟩ := fit
+  have eq := hb.symm.trans ((force k hk).trans (main_bc s j).1)
+  rw [eq] at cx ⊢
+  have ex : s j c = x := (show col s j (s j b) = s j c from if_pos rfl).symm.trans cx
+  rw [← ex]
+  exact main_locked s j force
+
+theorem distinguish (diff : p ≠ q) (good : Proper s color) (j k z : Fin n)
+    (y : X b) (x : X c)
+    (sj : side s p q color (main s j) z = y)
+    (sk : side s p q color (main s k) z = y)
+    (cj : col s j y = x) (ck : col s k y = x)
+    (hj : fits s (main s j) y x) (hk : fits s (main s k) y x) :
+    s (main s j) a = s (main s k) a := by
+  by_cases fj : flex s (main s j)
+  · obtain ⟨u,hu,bu,cu⟩ := hj
+    have fu := same_flex s hu.symm fj
+    by_cases fk : flex s (main s k)
+    · obtain ⟨v,hv,bv,cv⟩ := hk
+      have fv := same_flex s hv.symm fk
+      have eq := side_color s p q color diff _ _ z fj fk (sj.trans sk.symm)
+      exact hu.symm.trans ((good u v fu fv (bu.trans bv.symm) (cu.trans cv.symm)
+        (by rw [hu,hv]; exact eq)).trans hv)
+    · exact False.elim ((locked_at s k y x hk ck fk).1 ⟨u,bu,cu,fu⟩)
+  · have lk := locked_at s j y x hj cj fj
+    by_cases fk : flex s (main s k)
+    · obtain ⟨v,hv,bv,cv⟩ := hk
+      exact False.elim (lk.1 ⟨v,bv,cv,same_flex s hv.symm fk⟩)
+    · rw [lk.2 j,(locked_at s k y x hk ck fk).2 j]
+
+-- For the final output, prefer the requested row at its own ABC.
+noncomputable def selectEvent (i : Fin n) (v : X a) (y : X b) (x : X c) :=
+  if s i a = v ∧ s i b = y ∧ s i c = x then i else
+    if e : ∃ l, s l a = v ∧ s l b = y ∧ s l c = x then choose e else i
+
+theorem select_ok (i l : Fin n) (y : X b) (x : X c) (h : fits s l y x) :
+    let r := selectEvent s i (s l a) y x
+    s r a = s l a ∧ s r b = y ∧ s r c = x := by
+  unfold fits at h
+  simp only [selectEvent,dif_pos h]
+  split
+  · assumption
+  · exact choose_spec h
+
+theorem usable (i j : Fin n) (y : X b) (e : has s (label s i j) y) :
+    has s (main s j) y ∧ fits s (label s i j) y (col s j y) := by
+  unfold label at *
+  split at e
+  · next h =>
+    obtain ⟨k,ha,hb⟩ := e
+    have eq := hb.symm.trans (h.1 k ha)
+    rw [if_pos h,eq]
+    exact ⟨h.2.1,⟨i,rfl,rfl,h.2.2.symm⟩⟩
+  · next h =>
+    rw [if_neg h]
+    exact ⟨e,col_fit s j y e⟩
+
+theorem override_iff (i j : Fin n) (y : X b) (x : X c)
+    (e : has s (label s i j) y) (cx : col s j y = x) :
+    overrideAt s i j ↔ forced s i (s i b) ∧ y = s i b ∧ x = s i c := by
+  constructor
+  · intro h
+    rw [show label s i j = i from if_pos h] at e
+    obtain ⟨k,ha,hb⟩ := e
+    have eq := hb.symm.trans (h.1 k ha)
+    exact ⟨h.1,eq,cx.symm.trans (by rw [eq]; exact h.2.2)⟩
+  · rintro ⟨f,rfl,rfl⟩
+    exact ⟨f,(usable s i j _ e).1,cx⟩
+
+theorem decodeA (diff : p ≠ q) (bin : ∀ i, s i b = p ∨ s i b = q)
+    (good : Proper s color) (i j k z : Fin n) (y : X b) (x : X c)
+    (sj : side s p q color (label s i j) z = y)
+    (sk : side s p q color (label s i k) z = y)
+    (cj : col s j y = x) (ck : col s k y = x) :
+    s (label s i j) a = s (label s i k) a := by
+  have hj := side_has s p q color bin (label s i j) z
+  have hk := side_has s p q color bin (label s i k) z
+  rw [sj] at hj
+  rw [sk] at hk
+  have e := (override_iff s i j y x hj cj).trans (override_iff s i k y x hk ck).symm
+  by_cases ov : overrideAt s i j
+  · simp [label,ov,e.mp ov]
+  · have oj : label s i j = main s j := if_neg ov
+    have ok : label s i k = main s k := if_neg (mt e.mpr ov)
+    rw [oj] at sj hj ⊢
+    rw [ok] at sk hk ⊢
+    exact distinguish s p q color diff good j k z y x sj sk cj ck
+      (cj ▸ col_fit s j y hj) (ck ▸ col_fit s k y hk)
+
+theorem color_test (diff : p ≠ q) (bin : ∀ i, s i b = p ∨ s i b = q)
+    (good : Proper s color) : Test E s := by
+  let L := fun t : Fin 4 → Fin n => label s (t 0) (t 1)
+  let B := fun t => side s p q color (L t) (t 3)
+  let C := fun t => col s (t 1) (B t)
+  let r := fun t => selectEvent s (t 0) (s (L t) a) (B t) (C t)
+  have spec (t) : s (r t) a = s (L t) a ∧ s (r t) b = B t ∧ s (r t) c = C t :=
+    select_ok s _ _ _ _ (usable s _ _ _ (side_has s p q color bin (L t) (t 3))).2
+  refine ⟨r,?_,?_⟩
+  · intro i
+    have li : L (fun _ => i) = i := label_diag s i
+    have bi : B (fun _ => i) = s i b := by simp [B,li,side]
+    have ci : C (fun _ => i) = s i c := by simp [C,bi,col]
+    simp [r,li,bi,ci,selectEvent]
+  · intro j t u lat par
+    cases j with
+    | a =>
+      rw [(spec t).1,(spec u).1]
+      simp only [L,lat 0 (Or.inl rfl),lat 1 (Or.inr rfl)]
+    | b =>
+      have ha := (spec t).1.symm.trans ((par a rfl).trans (spec u).1)
+      rw [(spec t).2.1,(spec u).2.1]
+      unfold B
+      rw [lat 3 (Or.inr rfl)]
+      exact side_local s p q color _ ha
+    | c =>
+      have hb := (spec t).2.1.symm.trans ((par b rfl).trans (spec u).2.1)
+      rw [(spec t).2.2,(spec u).2.2]
+      simp only [C,hb,lat 1 (Or.inl rfl)]
+    | d =>
+      have hb := (spec t).2.1.symm.trans ((par b (Or.inl rfl)).trans (spec u).2.1)
+      have hc := (spec t).2.2.symm.trans ((par c (Or.inr rfl)).trans (spec u).2.2)
+      have row := lat 0 (Or.inl rfl)
+      have zz := lat 3 (Or.inr rfl)
+      have ha : s (L t) a = s (L u) a := by
+        have sj : side s p q color (label s (t 0) (t 1)) (t 3) = B u := hb
+        rw [row,zz] at sj
+        have cj : col s (t 1) (B u) = C u := by rw [← hb]; exact hc
+        unfold L
+        rw [row]
+        exact decodeA s p q color diff bin good (u 0) (t 1) (u 1) (u 3)
+          (B u) (C u) sj rfl cj rfl
+      simp only [r,row,ha,hb,hc]
+
+theorem color_realizes (e : Fin n) (diff : p ≠ q) (bin : ∀ i, s i b = p ∨ s i b = q)
+    (good : Proper s color) : Realizes E s :=
+  ofTest E s e (color_test s p q color diff bin good)
+
+theorem two_flexible (e : Fin n) (diff : p ≠ q) (bin : ∀ i, s i b = p ∨ s i b = q)
+    (x y : X a) (two : ∀ i, flex s i → s i a = x ∨ s i a = y) : Realizes E s := by
+  apply color_realizes s p q (fun v => decide (v = x)) e diff bin
+  intro i j fi fj _ _ eq
+  have := two i fi
+  have := two j fj
+  grind
+
+-- Two forced classes leave at most two flexible labels among four.
+theorem four_by_two (e : Fin n) (diff : p ≠ q) (bin : ∀ i, s i b = p ∨ s i b = q)
+    (small : ∃ x y v w, ∀ i, s i a = x ∨ s i a = y ∨ s i a = v ∨ s i a = w) :
+    Realizes E s := by
+  have go (l r : X b) (lr : ∀ i, s i b = l ∨ s i b = r)
+      (no : ¬ ∃ i, forced s i l ∧ s i b = l) : Realizes E s := by
+    apply commonB_realize s e r
+    intro i
+    apply Classical.byContradiction
+    intro miss
+    have f : forced s i l := fun j h => (lr j).resolve_right (fun b' => miss ⟨j,h,b'⟩)
+    exact no ⟨i,f,f i rfl⟩
+  by_cases hp : ∃ i, forced s i p ∧ s i b = p
+  case neg => exact go p q bin hp
+  by_cases hq : ∃ i, forced s i q ∧ s i b = q
+  case neg => exact go q p (fun i => (bin i).symm) hq
+  obtain ⟨u,fu,bu⟩ := hp
+  obtain ⟨v,fv,bv⟩ := hq
+  have uv : s u a ≠ s v a := fun h => diff ((fu v h.symm).symm.trans bv)
+  have avoid (i) (fi : flex s i) : s i a ≠ s u a ∧ s i a ≠ s v a := by
+    rw [← bu] at fu
+    rw [← bv] at fv
+    exact ⟨fun h => same_flex s h fi fu,fun h => same_flex s h fi fv⟩
+  by_cases pair : ∃ i j, flex s i ∧ flex s j ∧ s i a ≠ s j a
+  · obtain ⟨i,j,fi,fj,ij⟩ := pair
+    apply two_flexible s p q e diff bin (s i a) (s j a)
+    intro k fk
+    obtain ⟨x,y,z,w,h⟩ := small
+    have := h u
+    have := h v
+    have := h i
+    have := h j
+    have := h k
+    have := avoid i fi
+    have := avoid j fj
+    have := avoid k fk
+    grind
+  · apply color_realizes s p q (fun _ => false) e diff bin
+    intro i j fi fj _ _ _
+    exact Classical.byContradiction (fun ne => pair ⟨i,j,fi,fj,ne⟩)
+
+end Figure32a.Color
