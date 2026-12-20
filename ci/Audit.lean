@@ -50,7 +50,25 @@ run_cmd do
                ``Figure32a.Paper.same_binary_supports, ``Figure32a.Paper.scaled,
                ``Figure32a.Paper.common_target, ``Figure32a.Paper.eq3_separation,
                ``Figure32a.Profile.printed_exact, ``Figure32a.Profile.lawC_exact,
-               ``Figure32a.Profile.lawC_excluded] do
+               ``Figure32a.Profile.lawC_excluded,
+               ``Figure32a.Corrected.one_digit, ``Figure32a.Corrected.zero_rules,
+               ``Figure32a.Corrected.one_rules, ``Figure32a.Corrected.two_rules,
+               ``Figure32a.Corrected.saturated_exact, ``Figure32a.Corrected.panelA_impossible,
+               ``Figure32a.Alphabets.sum_nonneg, ``Figure32a.Alphabets.sum_pos_iff,
+               ``Figure32a.Alphabets.term_nonneg, ``Figure32a.Alphabets.term_pos,
+               ``Figure32a.Alphabets.observed_nonneg, ``Figure32a.Alphabets.support_iff,
+               ``Figure32a.Alphabets.corrected_excluded, ``Figure32a.Alphabets.separator_excluded,
+               ``Figure32a.Alphabets.expand_support, ``Figure32a.Alphabets.printed_grid,
+               ``Figure32a.Alphabets.printed_realized, ``Figure32a.Interpretations.enum_bool,
+               ``Figure32a.Interpretations.enum_three, ``Figure32a.Interpretations.paper_iff,
+               ``Figure32a.Interpretations.common_iff, ``Figure32a.Interpretations.binary_supports_incl,
+               ``Figure32a.Interpretations.not_interpA, ``Figure32a.Interpretations.corrected_saturated,
+               ``Figure32a.Interpretations.supports_not_incl, ``Figure32a.Interpretations.interpB_pair,
+               ``Figure32a.Restrict.panelA_restrict, ``Figure32a.Restrict.panelC_restrict,
+               ``Figure32a.Transfer.coverage, ``Figure32a.Transfer.exact_iff,
+               ``Figure32a.Separator.panelC_exact, ``Figure32a.Separator.zero_rules,
+               ``Figure32a.Separator.one_rules, ``Figure32a.Separator.two_rules,
+               ``Figure32a.Separator.panelA_impossible, ``Figure32a.Separator.separation] do
     let axs ← Lean.collectAxioms decl
     for ax in axs do
       unless allowed.contains ax do
