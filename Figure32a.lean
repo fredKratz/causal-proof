@@ -4100,3 +4100,207 @@ theorem four_by_two (e : Fin n) (diff : p ≠ q) (bin : ∀ i, s i b = p ∨ s i
     exact Classical.byContradiction (fun ne => pair ⟨i,j,fi,fj,ne⟩)
 
 end Figure32a.Color
+
+namespace Figure32a.Columns
+open ProfileTest Node Color Classical
+variable {X : Node → Type} {n : Nat} (s : Fin n → Assignment X)
+
+def available (v : X a) (y : X b) (x : X c) :=
+  ∃ i, s i a = v ∧ s i b = y ∧ s i c = x
+
+-- none means flexible. The two other tags force p and q respectively.
+structure Family (p q : X b) (x y : X c) (tag : X a → Option Bool) : Prop where
+  diff : p ≠ q
+  binary : ∀ i, s i b = p ∨ s i b = q
+  left : ∀ i, tag (s i a) = some false → s i b = p ∧ s i c = x
+  right : ∀ i, tag (s i a) = some true → s i b = q ∧ s i c = y
+  lrep : ∃ l, tag l = some false ∧ available s l p x
+  rrep : ∃ r, tag r = some true ∧ available s r q y
+  normal : ∀ i, tag (s i a) = none → available s (s i a) q y
+  bridge : ∀ i, tag (s i a) = none → s i b = q → s i c ≠ y → available s (s i a) p x
+  extra : ∃ i, tag (s i a) = none ∧ s i b = q ∧ s i c ≠ y
+
+variable (p q : X b) (x y : X c) (tag : X a → Option Bool)
+
+-- The column value is the C output when B=q.
+noncomputable def column (extra : X c) (j : Fin n) :=
+  if s j b = q then s j c else if tag (s j a) = some false then extra else y
+
+noncomputable def send (v : X a) (w z : Fin n) :=
+  match tag v with
+  | some false => p
+  | some true => q
+  | none => if w = z ∧ s z a = v ∧ s z b = p then p else q
+
+noncomputable def emit (v : X c) (w : Fin n) (side : X b) :=
+  if side = q then v else if v = y then s w c else x
+
+-- On a forced row the label depends only on the column class. On a
+-- flexible row each extra column supplies a bridge between two BC pairs.
+def Plan (A : X c → X a) (P : Fin n → X a) : Prop :=
+  ∀ v, (v = y ∨ ∃ j, tag (s j a) = none ∧ s j b = q ∧ s j c = v) →
+    ∀ w z, let b' := send s p q tag (A v) w z
+           available s (A v) b' (emit s q x y v w b') ∧ (b' = p → A v = P z)
+
+theorem plan_exists (h : Family s p q x y tag) (extra : X c) (ne : extra ≠ y) (i : Fin n) :
+    ∃ A P, A (column s q y tag extra i) = s i a ∧ Plan s p q x y tag A P := by
+  cases ti : tag (s i a) with
+  | some t =>
+    obtain ⟨l,hl,al⟩ := h.lrep
+    obtain ⟨r,hr,ar⟩ := h.rrep
+    have pair (u v : X a) (hu : tag u = some false) (hv : tag v = some true)
+        (au : available s u p x) (av : available s v q y) :
+        Plan s p q x y tag (fun j => if j = y then v else u) (fun _ => u) := by
+      intro j _ w z
+      by_cases e : j = y
+      · subst j
+        simp [send,hv,emit,av,h.diff.symm]
+      · simp [e,send,hu,emit,h.diff,au]
+    cases t with
+    | false =>
+      obtain ⟨hb,hc⟩ := h.left i ti
+      exact ⟨_,_,by simp [column,hb,h.diff,ti,ne],pair _ _ ti hr ⟨i,rfl,hb,hc⟩ ar⟩
+    | true =>
+      obtain ⟨hb,hc⟩ := h.right i ti
+      exact ⟨_,_,by simp [column,hb,hc],pair _ _ hl ti al ⟨i,rfl,hb,hc⟩⟩
+  | none =>
+    let good := fun v => ∃ j, tag (s j a) = none ∧ s j b = q ∧ s j c = v
+    let A := fun v => if v = y ∨ (s i b = q ∧ s i c = v) then s i a else
+      if e : good v then s (choose e) a else s i a
+    refine ⟨A,fun z => s z a,?_,?_⟩
+    · by_cases e : s i b = q <;> simp [A,column,e,ti]
+    intro v hv w z
+    have props : tag (A v) = none ∧ available s (A v) q v ∧
+        (v ≠ y → available s (A v) p x) := by
+      by_cases eq : v = y
+      · subst v
+        simp [A,ti,h.normal i ti]
+      · have ex : good v := hv.resolve_left eq
+        by_cases own : s i b = q ∧ s i c = v
+        · have ae : A v = s i a := if_pos (Or.inr own)
+          rw [ae]
+          exact ⟨ti,⟨i,rfl,own⟩,fun _ => h.bridge i ti own.1 (own.2 ▸ eq)⟩
+        · have ae : A v = s (choose ex) a := by simp [A,eq,own,ex]
+          rw [ae]
+          obtain ⟨ht,hb,hc⟩ := choose_spec ex
+          exact ⟨ht,⟨_,rfl,hb,hc⟩,fun _ => h.bridge _ ht hb (fun zz => eq (hc.symm.trans zz))⟩
+    by_cases req : w = z ∧ s z a = A v ∧ s z b = p
+    · have e : send s p q tag (A v) w z = p := by simp [send,props.1,req]
+      simp only [e,emit,if_neg h.diff]
+      refine ⟨?_,fun _ => req.2.1.symm⟩
+      split
+      · rw [req.1]
+        exact ⟨z,req.2.1,req.2.2,rfl⟩
+      · exact props.2.2 (by assumption)
+    · have e : send s p q tag (A v) w z = q := by simp [send,props.1,req]
+      simp [e,emit,h.diff.symm,props.2.1]
+
+theorem family_test (h : Family s p q x y tag) : Test E s := by
+  obtain ⟨k,tk,bk,ne⟩ := h.extra
+  let V := column s q y tag (s k c)
+  have hv (j) : V j = y ∨ ∃ l, tag (s l a) = none ∧ s l b = q ∧ s l c = V j := by
+    unfold V column
+    split
+    next e =>
+      by_cases c0 : s j c = y
+      · exact Or.inl c0
+      have tj : tag (s j a) = none := by
+        cases t : tag (s j a) with
+        | none => rfl
+        | some b' =>
+          cases b' with
+          | false => exact False.elim (h.diff ((h.left j t).1.symm.trans e))
+          | true => exact False.elim (c0 (h.right j t).2)
+      exact Or.inr ⟨j,tj,e,rfl⟩
+    · split
+      · exact Or.inr ⟨k,tk,bk,rfl⟩
+      · exact Or.inl rfl
+  let plan := plan_exists s p q x y tag h (s k c) ne
+  let A := fun i => choose (plan i)
+  let P := fun i => choose (choose_spec (plan i))
+  have rows (i) : A i (V i) = s i a ∧ Plan s p q x y tag (A i) (P i) :=
+    choose_spec (choose_spec (plan i))
+  let av := fun t : Fin 4 → Fin n => A (t 0) (V (t 1))
+  let B := fun t => send s p q tag (av t) (t 2) (t 3)
+  let C := fun t => emit s q x y (V (t 1)) (t 2) (B t)
+  let r := fun t => selectEvent s (t 0) (av t) (B t) (C t)
+  have data (t) : available s (av t) (B t) (C t) ∧ (B t = p → av t = P (t 0) (t 3)) :=
+    (rows (t 0)).2 _ (hv (t 1)) (t 2) (t 3)
+  have spec (t) : s (r t) a = av t ∧ s (r t) b = B t ∧ s (r t) c = C t := by
+    have ex := (data t).1
+    unfold available at ex
+    simp only [r,selectEvent,dif_pos ex]
+    split
+    · assumption
+    · exact choose_spec ex
+  have sides (t) : B t = p ∨ B t = q := by
+    unfold B send
+    split
+    · exact Or.inl rfl
+    · exact Or.inr rfl
+    · split <;> simp
+  refine ⟨r,?_,?_⟩
+  · intro i
+    have ai : av (fun _ => i) = s i a := (rows i).1
+    have bi : B (fun _ => i) = s i b := by
+      unfold B
+      rw [ai]
+      cases ti : tag (s i a) with
+      | none =>
+        rcases h.binary i with bp|bq
+        · simp [send,ti,bp]
+        · simp [send,ti,bq,h.diff.symm]
+      | some v =>
+        cases v with
+        | false => simp [send,ti,(h.left i ti).1]
+        | true => simp [send,ti,(h.right i ti).1]
+    have ci : C (fun _ => i) = s i c := by
+      unfold C
+      rw [bi]
+      rcases h.binary i with bp|bq
+      · by_cases t : tag (s i a) = some false
+        · simp [emit,V,column,bp,h.diff,t,ne,(h.left i t).2]
+        · simp [emit,V,column,bp,h.diff,t]
+      · simp [emit,V,column,bq]
+    simp [r,ai,bi,ci,selectEvent]
+  · intro j t u lat par
+    cases j with
+    | a =>
+      rw [(spec t).1,(spec u).1]
+      simp only [av,lat 0 (Or.inl rfl),lat 1 (Or.inr rfl)]
+    | b =>
+      have ha := (spec t).1.symm.trans ((par a rfl).trans (spec u).1)
+      rw [(spec t).2.1,(spec u).2.1]
+      simp only [B,ha,lat 2 (Or.inl rfl),lat 3 (Or.inr rfl)]
+    | c =>
+      have hb := (spec t).2.1.symm.trans ((par b rfl).trans (spec u).2.1)
+      rw [(spec t).2.2,(spec u).2.2]
+      simp only [C,hb,lat 1 (Or.inl rfl),lat 2 (Or.inr rfl)]
+    | d =>
+      have hb := (spec t).2.1.symm.trans ((par b (Or.inl rfl)).trans (spec u).2.1)
+      have hc := (spec t).2.2.symm.trans ((par c (Or.inr rfl)).trans (spec u).2.2)
+      have row := lat 0 (Or.inl rfl)
+      have zz := lat 3 (Or.inr rfl)
+      have ha : av t = av u := by
+        rcases sides t with bp|bq
+        · rw [(data t).2 bp,(data u).2 (hb.symm.trans bp),row,zz]
+        · have hu := hb.symm.trans bq
+          have same : V (t 1) = V (u 1) := by simpa [C,emit,bq,hu] using hc
+          simp only [av,row,same]
+      simp only [r,row,ha,hb,hc]
+
+theorem family_realizes (e : Fin n) (h : Family s p q x y tag) : Realizes E s :=
+  ofTest E s e (family_test s p q x y tag h)
+
+def triangle (i : Fin 10) : Assignment (fun _ : Node => Fin 5) := fun node =>
+  match node with
+  | a | d => ([0,1,2,2,3,3,4,4,2,3] : List (Fin 5))[i.val]'(by exact i.isLt)
+  | b => if i.val % 2 = 1 then 1 else 0
+  | c => if i.val ≥ 8 then 1 else 0
+
+theorem triangle_realizes : Realizes E (X := fun _ => Fin 5) triangle := by
+  apply family_realizes (X := fun _ => Fin 5) triangle 0 1 0 0
+    (fun v => if v = 0 then some false else if v = 1 then some true else none) 0
+  constructor <;> (try unfold available) <;> decide +kernel
+
+end Figure32a.Columns
