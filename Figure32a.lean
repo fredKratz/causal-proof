@@ -1170,3 +1170,546 @@ theorem separation :
   exact candidate_excluded g h
 
 end Figure32a.Both
+
+namespace Figure32a.Paper
+open Lean.Grind Both Classical
+
+-- A finite weighted list describes a source. Repetitions just split mass.
+-- Only listed states contribute, and listed weights may be zero.
+structure Source (K X : Type) [Field K] [LE K] where
+  states : List X
+  prob : X → K
+  nn : ∀ x, 0 ≤ prob x
+  total : weighted prob states (fun _ => 1) = 1
+
+variable {K : Type} [Field K] [LE K] [LT K] [Std.IsLinearOrder K]
+  [Std.LawfulOrderLT K] [OrderedRing K]
+variable {X Y : Type}
+
+def Source.sum (s : Source K X) (f : X → K) := weighted s.prob s.states f
+
+abbrev Live (s : Source K X) := {x : X // x ∈ s.states ∧ 0 < s.prob x}
+
+noncomputable def trim (s : Source K X) (xs : List X)
+    (sub : ∀ x, x ∈ xs → x ∈ s.states) : List (Live s) :=
+  match xs with
+  | [] => []
+  | x :: ys =>
+    let rest := trim s ys (fun y hy => sub y (List.mem_cons_of_mem _ hy))
+    if h : 0 < s.prob x then ⟨x,sub x List.mem_cons_self,h⟩ :: rest else rest
+
+omit [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem trim_cover (s : Source K X) (xs : List X)
+    (sub : ∀ x, x ∈ xs → x ∈ s.states) (x : Live s) (hx : x.val ∈ xs) :
+    x ∈ trim s xs sub := by
+  induction xs with
+  | nil => simp at hx
+  | cons y ys ih =>
+    rw [trim]
+    rcases List.mem_cons.mp hx with e | e
+    · subst y
+      rw [dif_pos x.property.2]
+      exact List.mem_cons_self
+    · split
+      · exact List.mem_cons_of_mem _ (ih _ e)
+      · exact ih _ e
+
+theorem trim_sum (s : Source K X) (xs : List X)
+    (sub : ∀ x, x ∈ xs → x ∈ s.states) (f : X → K) :
+    weighted (fun x : Live s => s.prob x.val) (trim s xs sub) (fun x => f x.val) =
+      weighted s.prob xs f := by
+  induction xs with
+  | nil => rfl
+  | cons y ys ih =>
+    rw [trim]
+    split
+    · rw [weighted,weighted,ih]
+    · next h =>
+      rw [ih,weighted]
+      have hn := s.nn y
+      have zero : s.prob y = 0 := by grind
+      rw [zero]; grind
+
+noncomputable def liveMean (s : Source K X) : Mean K (Live s) :=
+  finiteMean (trim s s.states (fun _ h => h))
+    (fun x => trim_cover s _ _ x x.property.1)
+    (fun x => s.prob x.val) (fun x => x.property.2)
+    ((trim_sum s _ _ (fun _ => 1)).trans s.total)
+
+theorem live_sum (s : Source K X) (f : X → K) :
+    (liveMean s).avg (fun x => f x.val) = s.sum f :=
+  trim_sum s _ _ f
+
+
+-- Explicit finite representation, since Both.Graph also permits abstract means.
+def Listed (m : Mean K X) : Prop :=
+  ∃ s : Source K X, ∀ f, m.avg f = s.sum f
+
+theorem listed_live (s : Source K X) : Listed (liveMean s) := by
+  let xs := trim s s.states (fun _ h => h)
+  let p := fun x : Live s => s.prob x.val
+  exact ⟨⟨xs,p,fun x => s.nn x.val,(liveMean s).const 1⟩,fun _ => rfl⟩
+
+omit [LE K] [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem weighted_cross (p : X → K) (q : Y → K) (xs : List X) (ys : List Y)
+    (f : X × Y → K) :
+    weighted (fun z => p z.1 * q z.2) (cross xs ys) f =
+      weighted p xs (fun x => weighted q ys (fun y => f (x,y))) := by
+  have step (x : X) (zs : List Y) (tail : List (X × Y)) :
+      weighted (fun z : X × Y => p z.1 * q z.2) (zs.map (Prod.mk x) ++ tail) f =
+      p x * weighted q zs (fun y => f (x,y)) +
+        weighted (fun z : X × Y => p z.1 * q z.2) tail f := by
+    induction zs with
+    | nil => simp only [List.map_nil,List.nil_append,weighted]; grind
+    | cons y zs ih =>
+      rw [List.map_cons,List.cons_append,weighted,ih,weighted]
+      dsimp only
+      grind
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    unfold cross at *
+    rw [List.flatMap_cons,step,ih,weighted]
+
+theorem listed_prod (m : Mean K X) (n : Mean K Y) (hm : Listed m) (hn : Listed n) :
+    Listed (prodMean m n) := by
+  obtain ⟨s,hs⟩ := hm
+  obtain ⟨t,ht⟩ := hn
+  have eq (f : X × Y → K) : (prodMean m n).avg f =
+      weighted (fun z => s.prob z.1 * t.prob z.2) (cross s.states t.states) f := by
+    rw [weighted_cross]
+    simp only [prodMean,hs,ht,Source.sum]
+  exact ⟨⟨_,_,fun z => OrderedRing.mul_nonneg (s.nn z.1) (t.nn z.2),
+    (eq (fun _ => 1)).symm.trans ((prodMean m n).const 1)⟩,eq⟩
+
+
+-- Definition 5 specialized to the canonical pDAG of Figure 32(a).
+-- Each root is a function of its own error. Each visible node has
+-- its own separate error as well. State labels need not be injective.
+structure Noise (K : Type) [Field K] [LE K] where
+  X : Type
+  law : Source K X
+
+structure Mechanism (K : Type) [Field K] [LE K] where
+  eu : Noise K
+  ev : Noise K
+  ew : Noise K
+  ea : Noise K
+  eb : Noise K
+  ec : Noise K
+  ed : Noise K
+  U : Type
+  V : Type
+  W : Type
+  u : eu.X → U
+  v : ev.X → V
+  w : ew.X → W
+  A : U → V → ea.X → Bit
+  B : Bit → W → eb.X → Bit
+  C : Bit → V → W → ec.X → Bit
+  D : Bit → Bit → U → ed.X → Bit
+
+-- After substituting the unique three root values, the four visible
+-- Kronecker factors use the observed parent bits in the tested atom.
+def delta (x y : Bit) : K := if x = y then 1 else 0
+
+def integrand (m : Mechanism K) (x : Outcome)
+    (w : m.ew.X) (j : m.eb.X) (u : m.eu.X) (i : m.ea.X) (l : m.ed.X)
+    (v : m.ev.X) (k : m.ec.X) : K :=
+  let (a,b,c,d) := x
+  delta a (m.A (m.u u) (m.v v) i) *
+  delta b (m.B a (m.w w) j) *
+  delta c (m.C b (m.v v) (m.w w) k) *
+  delta d (m.D b c (m.u u) l)
+
+def observed (m : Mechanism K) (x : Outcome) : K :=
+  m.ew.law.sum fun w => m.eb.law.sum fun j =>
+  m.eu.law.sum fun u => m.ea.law.sum fun i => m.ed.law.sum fun l =>
+  m.ev.law.sum fun v => m.ec.law.sum fun k => integrand m x w j u i l v k
+
+-- Regroup the errors. Each new coordinate is consumed only by its owner.
+noncomputable def pack (m : Mechanism K) : Graph K where
+  U := Live m.eu.law × Live m.ea.law × Live m.ed.law
+  V := Live m.ev.law × Live m.ec.law
+  W := Live m.ew.law × Live m.eb.law
+  mu := prodMean (liveMean m.eu.law) (prodMean (liveMean m.ea.law) (liveMean m.ed.law))
+  mv := prodMean (liveMean m.ev.law) (liveMean m.ec.law)
+  mw := prodMean (liveMean m.ew.law) (liveMean m.eb.law)
+  A u v := m.A (m.u u.1.val) (m.v v.1.val) u.2.1.val
+  B a w := m.B a (m.w w.1.val) w.2.val
+  C b v w := m.C b (m.v v.1.val) (m.w w.1.val) v.2.val
+  D b c u := m.D b c (m.u u.1.val) u.2.2.val
+
+def FiniteSources (g : Graph K) : Prop := Listed g.mu ∧ Listed g.mv ∧ Listed g.mw
+
+theorem pack_finite (m : Mechanism K) : FiniteSources (pack m) :=
+  ⟨listed_prod _ _ (listed_live m.eu.law)
+      (listed_prod _ _ (listed_live m.ea.law) (listed_live m.ed.law)),
+    listed_prod _ _ (listed_live m.ev.law) (listed_live m.ec.law),
+    listed_prod _ _ (listed_live m.ew.law) (listed_live m.eb.law)⟩
+
+-- Evaluate the four deltas one parent at a time.
+omit [LE K] [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem indicator (a : Bit) (b : Bit → Bit) (c : Bit → Bit) (d : Bit → Bit → Bit)
+    (x : Outcome) :
+    (if (a,b a,c (b a),d (b a) (c (b a))) = x then (1 : K) else 0) =
+    delta x.1 a * delta x.2.1 (b x.1) * delta x.2.2.1 (c x.2.1) *
+      delta x.2.2.2 (d x.2.1 x.2.2.1) := by
+  rcases x with ⟨i,j,k,l⟩
+  simp only [delta,Prod.mk.injEq]
+  grind
+
+
+theorem pack_atom (m : Mechanism K) (x : Outcome) :
+    atom (pack m) x = observed m x := by
+  simp only [observed,← live_sum]
+  simp only [atom,joint,pack,prodMean]
+  apply congrArg (liveMean m.ew.law).avg; funext w
+  apply congrArg (liveMean m.eb.law).avg; funext j
+  apply congrArg (liveMean m.eu.law).avg; funext u
+  apply congrArg (liveMean m.ea.law).avg; funext i
+  apply congrArg (liveMean m.ed.law).avg; funext l
+  apply congrArg (liveMean m.ev.law).avg; funext v
+  apply congrArg (liveMean m.ec.law).avg; funext k
+  exact indicator (m.A (m.u u.val) (m.v v.val) i.val)
+    (fun a => m.B a (m.w w.val) j.val)
+    (fun b => m.C b (m.v v.val) (m.w w.val) k.val)
+    (fun b c => m.D b c (m.u u.val) l.val) x
+
+theorem paper_exclusion (m : Mechanism K) :
+    ¬ ∀ x, 8 * observed m x = ticks x := by
+  intro h
+  apply impossible (pack m)
+  intro x
+  rw [pack_atom,h]
+
+
+-- Reverse translation: use the three given sources as root errors and
+-- one-point private errors. Listed is needed only for this direction.
+def trivialNoise (K : Type) [Field K] [LE K] [LT K] [Std.IsLinearOrder K]
+    [Std.LawfulOrderLT K] [OrderedRing K] : Noise K :=
+  ⟨Unit,⟨[()],fun _ => 1,by intro; grind,by simp only [weighted]; grind⟩⟩
+
+def expand (g : Graph K) (u : Source K g.U) (v : Source K g.V) (w : Source K g.W) :
+    Mechanism K where
+  eu := ⟨_,u⟩
+  ev := ⟨_,v⟩
+  ew := ⟨_,w⟩
+  ea := trivialNoise K
+  eb := trivialNoise K
+  ec := trivialNoise K
+  ed := trivialNoise K
+  U := g.U
+  V := g.V
+  W := g.W
+  u := id
+  v := id
+  w := id
+  A a b _ := g.A a b
+  B a w _ := g.B a w
+  C b v w _ := g.C b v w
+  D b c u _ := g.D b c u
+
+theorem trivial_sum (f : (trivialNoise K).X → K) :
+    (trivialNoise K).law.sum f = f () := by
+  change 1 * f () + 0 = _
+  grind
+
+theorem unpack (g : Graph K) (h : FiniteSources g) :
+    ∃ m : Mechanism K, ∀ x, observed m x = atom g x := by
+  obtain ⟨⟨u,hu⟩,⟨v,hv⟩,⟨w,hw⟩⟩ := h
+  refine ⟨expand g u v w,?_⟩
+  intro x
+  simp only [observed,expand,trivial_sum,atom,joint,prodMean,hu,hv,hw]
+  apply congrArg w.sum; funext z
+  apply congrArg u.sum; funext i
+  apply congrArg v.sum; funext j
+  exact (indicator (g.A i j) (fun a => g.B a z) (fun b => g.C b j z)
+    (fun b c => g.D b c i) x).symm
+
+theorem correspondence (p : Outcome → K) :
+    (∃ m : Mechanism K, ∀ x, observed m x = p x) ↔
+    (∃ g : Graph K, FiniteSources g ∧ ∀ x, atom g x = p x) := by
+  constructor
+  · rintro ⟨m,h⟩
+    exact ⟨pack m,pack_finite m,fun x => (pack_atom m x).trans (h x)⟩
+  · rintro ⟨g,hf,h⟩
+    obtain ⟨m,hm⟩ := unpack g hf
+    exact ⟨m,fun x => (hm x).trans (h x)⟩
+
+
+-- Explicit latent summation in Eq. (3). Each summand includes the
+-- three root indicators (combined as a tuple equality) and the
+-- four visible indicators evaluated at the proposed latent values.
+abbrev Roots (m : Mechanism K) := m.U × m.V × m.W
+abbrev Errors (m : Mechanism K) :=
+  (m.ew.X × m.eb.X) × (m.eu.X × m.ea.X × m.ed.X) × (m.ev.X × m.ec.X)
+
+def roots (m : Mechanism K) (z : Errors m) : Roots m :=
+  (m.u z.2.1.1,m.v z.2.2.1,m.w z.1.1)
+
+def evalAt (m : Mechanism K) (x : Outcome) (r : Roots m) (z : Errors m) : K :=
+  let (a,b,c,d) := x
+  let (u,v,w) := r
+  delta a (m.A u v z.2.1.2.1) * delta b (m.B a w z.1.2) *
+    delta c (m.C b v w z.2.2.2) * delta d (m.D b c u z.2.1.2.2)
+
+def expect (m : Mechanism K) (f : Errors m → K) : K :=
+  m.ew.law.sum fun w => m.eb.law.sum fun j =>
+  m.eu.law.sum fun u => m.ea.law.sum fun i => m.ed.law.sum fun l =>
+  m.ev.law.sum fun v => m.ec.law.sum fun k => f ((w,j),(u,i,l),(v,k))
+
+def forget (m : Mechanism K) (z : (pack m).W × (pack m).U × (pack m).V) : Errors m :=
+  ((z.1.1.val,z.1.2.val),(z.2.1.1.val,z.2.1.2.1.val,z.2.1.2.2.val),
+    (z.2.2.1.val,z.2.2.2.val))
+
+theorem expect_joint (m : Mechanism K) (f : Errors m → K) :
+    expect m f = (joint (pack m)).avg (fun z => f (forget m z)) := by
+  simp only [expect,← live_sum]
+  rfl
+
+noncomputable def eq3 (m : Mechanism K) (rs : List (Roots m)) (x : Outcome) : K :=
+  weighted (fun _ => 1) rs (fun r =>
+    expect m fun z => if r = roots m z then evalAt m x r z else 0)
+
+omit [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem sum_exchange {Z R : Type} (n : Mean K Z) (rs : List R) (f : R → Z → K) :
+    weighted (fun _ => 1) rs (fun r => n.avg (f r)) =
+      n.avg (fun z => weighted (fun _ => 1) rs (fun r => f r z)) := by
+  induction rs with
+  | nil => exact (n.const 0).symm
+  | cons r rs ih =>
+    simp only [weighted,ih]
+    have one (t : K) : 1 * t = t := by grind
+    simp only [one,n.add]
+
+theorem single_root {R : Type} [DecidableEq R] (rs : List R) (r : R)
+    (f : R → K) (h : rs.Nodup) :
+    weighted (fun _ => 1) rs (fun i => if i = r then f i else 0) =
+      if r ∈ rs then f r else 0 := by
+  induction rs with
+  | nil => simp [weighted]
+  | cons x xs ih =>
+    obtain ⟨hn,hd⟩ := List.nodup_cons.mp h
+    rw [weighted,ih hd]
+    simp only [List.mem_cons]
+    grind
+
+
+def Enumerates (m : Mechanism K) (rs : List (Roots m)) : Prop :=
+  rs.Nodup ∧ ∀ z, roots m (forget m z) ∈ rs
+
+theorem eq3_atom (m : Mechanism K) (rs : List (Roots m)) (h : Enumerates m rs)
+    (x : Outcome) : eq3 m rs x = atom (pack m) x := by
+  rw [pack_atom]
+  change eq3 m rs x = expect m (fun z => evalAt m x (roots m z) z)
+  simp only [eq3,expect_joint]
+  rw [sum_exchange (joint (pack m)) rs (fun r z =>
+    if r = roots m (forget m z) then evalAt m x r (forget m z) else 0)]
+  apply congrArg (joint (pack m)).avg
+  funext z
+  rw [single_root rs _ (fun r => evalAt m x r (forget m z)) h.1,if_pos (h.2 z)]
+
+theorem distinct_cover {R : Type} (xs : List R) :
+    ∃ ys : List R, ys.Nodup ∧ ∀ x, x ∈ xs → x ∈ ys := by
+  induction xs with
+  | nil => exact ⟨[],by simp⟩
+  | cons x xs ih =>
+    obtain ⟨ys,hn,h⟩ := ih
+    by_cases e : x ∈ ys
+    · exact ⟨ys,hn,by intro z hz; rcases List.mem_cons.mp hz with rfl|hz; exact e; exact h _ hz⟩
+    · refine ⟨x::ys,List.nodup_cons.mpr ⟨e,hn⟩,?_⟩
+      intro z hz
+      rcases List.mem_cons.mp hz with rfl|hz
+      · exact List.mem_cons_self
+      · exact List.mem_cons_of_mem _ (h _ hz)
+
+theorem enumeration (m : Mechanism K) : ∃ rs, Enumerates m rs := by
+  let xs := m.eu.law.states.flatMap fun u =>
+    m.ev.law.states.flatMap fun v =>
+      m.ew.law.states.map fun w => (m.u u,m.v v,m.w w)
+  obtain ⟨ys,hn,h⟩ := distinct_cover xs
+  refine ⟨ys,hn,fun z => h _ ?_⟩
+  exact List.mem_flatMap.mpr ⟨_,z.2.1.1.property.1,List.mem_flatMap.mpr
+    ⟨_,z.2.2.1.property.1,List.mem_map.mpr ⟨_,z.1.1.property.1,rfl⟩⟩⟩
+
+
+-- Definition 5 for the binary visible variables of Figure 32(a).
+def Realizes (p : Outcome → K) : Prop :=
+  ∃ (m : Mechanism K) (rs : List (Roots m)), Enumerates m rs ∧ ∀ x, eq3 m rs x = p x
+
+theorem eq3_iff (p : Outcome → K) :
+    Realizes p ↔ ∃ g : Graph K, FiniteSources g ∧ ∀ x, atom g x = p x := by
+  rw [← correspondence]
+  constructor
+  · rintro ⟨m,rs,h,e⟩
+    exact ⟨m,fun x => (pack_atom m x).symm.trans ((eq3_atom m rs h x).symm.trans (e x))⟩
+  · rintro ⟨m,e⟩
+    obtain ⟨rs,h⟩ := enumeration m
+    exact ⟨m,rs,h,fun x => (eq3_atom m rs h x).trans ((pack_atom m x).trans (e x))⟩
+
+theorem eq3_excludes (p : Outcome → K) (h : ∀ x, 8 * p x = ticks x) : ¬ Realizes p := by
+  intro hr
+  obtain ⟨g,_,e⟩ := (eq3_iff p).mp hr
+  apply impossible g
+  intro x
+  rw [e,h]
+
+
+-- Uniform positive finite weights over the same ordered field as the exclusion.
+theorem finite_uniform (xs : List X) (cover : ∀ x, x ∈ xs) (pos : 0 < xs.length) :
+    ∃ n : Mean K X, Listed n := by
+  let count := fun ys : List X => weighted (fun _ => (1:K)) ys (fun _ => 1)
+  have hn : 0 < count xs := by
+    cases xs with
+    | nil => simp at pos
+    | cons y ys =>
+      have h := weighted_nonneg (fun _ => (1:K)) (by intro; grind) ys
+        (fun _ => 1) (by intro; grind)
+      unfold count
+      rw [weighted]
+      grind
+  have cancel := Field.mul_inv_cancel (a := count xs) (by grind)
+  have hi : 0 < (count xs)⁻¹ := by
+    by_cases e : (count xs)⁻¹ ≤ 0
+    · have := OrderedRing.mul_le_mul_of_nonneg_left e (Std.le_of_lt hn)
+      grind
+    · grind
+  let p := fun _ : X => (count xs)⁻¹
+  have scale (ys : List X) :
+      weighted p ys (fun _ => 1) = count ys * (count xs)⁻¹ := by
+    induction ys with
+    | nil => unfold count; rw [weighted,weighted]; grind
+    | cons y ys ih =>
+      have e : count (y :: ys) = 1 * 1 + count ys := rfl
+      rw [weighted,ih,e]
+      unfold p
+      grind
+  have ht := (scale xs).trans cancel
+  exact ⟨finiteMean xs cover p (fun _ => hi) ht,
+    ⟨xs,p,fun _ => Std.le_of_lt hi,ht⟩,fun _ => rfl⟩
+
+theorem positive_atom (g : Graph K) (x : Outcome) :
+    0 < atom g x ↔ ∃ z, draw g z = x := by
+  have nn (t) : (0:K) ≤ if draw g t = x then 1 else 0 := by split <;> grind
+  have hn : 0 ≤ atom g x := (joint g).nonneg _ nn
+  constructor
+  · intro h
+    apply Classical.byContradiction
+    intro he
+    have e : (fun z => if draw g z = x then (1:K) else 0) = fun _ => 0 := by
+      funext z
+      exact if_neg (fun hz => he ⟨z,hz⟩)
+    rw [atom,e,Mean.const] at h
+    grind
+  · rintro ⟨z,hz⟩
+    have ne : atom g x ≠ 0 := by
+      intro eq
+      have h := (joint g).faithful _ nn eq z
+      rw [if_pos hz] at h
+      grind
+    grind
+
+theorem eq3_support (S : Outcome → Prop) (hs : ∃ x, S x) :
+    ∃ p : Outcome → K, Realizes p ∧ ∀ x, 0 < p x ↔ S x := by
+  obtain ⟨m,hm⟩ := figure32a_saturation S hs
+  obtain ⟨x,hx⟩ := hs
+  obtain ⟨_,_,w,_⟩ := (hm x).mpr hx
+  obtain ⟨u,hu⟩ := finite_uniform (K := K) pairs allPairs (by decide)
+  obtain ⟨v,hv⟩ := finite_uniform (K := K) [false,true] (by intro i; cases i <;> decide) (by decide)
+  obtain ⟨s,hw⟩ := finite_uniform (K := K) (plansFor m) (allPlans m)
+    (List.length_pos_of_mem (allPlans m w))
+  let g : Graph K := {
+    U := Pair, V := Bit, W := Subtype m.allow
+    mu := u, mv := v, mw := s
+    A := m.A, B := m.B, C := m.C, D := m.D }
+  refine ⟨atom g,(eq3_iff _).mpr ⟨g,⟨hu,hv,hw⟩,fun _ => rfl⟩,fun y => ?_⟩
+  rw [positive_atom,← hm y]
+  constructor
+  · rintro ⟨⟨w,u,v⟩,e⟩
+    exact ⟨u,v,w,e⟩
+  · rintro ⟨u,v,w,e⟩
+    exact ⟨(w,u,v),e⟩
+
+
+-- Comparator: one finite hidden parent can send a separate bit to each
+-- visible node. The tuple of those four deterministic response functions
+-- is written as one function. Private errors are unnecessary.
+def Common (p : Outcome → K) : Prop :=
+  ∃ (X : Type) (s : Source K X) (out : X → Outcome),
+    ∀ x, s.sum (fun z => if out z = x then 1 else 0) = p x
+
+theorem to_common (p : Outcome → K) (h : Realizes p) : Common p := by
+  obtain ⟨g,⟨hu,hv,hw⟩,e⟩ := (eq3_iff p).mp h
+  have listed : Listed (joint g) := listed_prod _ _ hw (listed_prod _ _ hu hv)
+  obtain ⟨s,hs⟩ := listed
+  exact ⟨_,s,draw g,fun x => (hs _).symm.trans (e x)⟩
+
+theorem common_nonempty (p : Outcome → K) (h : Common p) : ∃ x, 0 < p x := by
+  obtain ⟨X,s,f,hf⟩ := h
+  have hne : ∃ z : Live s, True := by
+    apply Classical.byContradiction
+    intro hn
+    have e : (fun _ : Live s => (0:K)) = fun _ => 1 := by
+      funext z
+      exact False.elim (hn ⟨z,trivial⟩)
+    have a := (liveMean s).const 0
+    rw [e,Mean.const] at a
+    grind
+  obtain ⟨z,_⟩ := hne
+  refine ⟨f z.val,?_⟩
+  rw [← hf,← live_sum]
+  let q := fun y : Live s => if f y.val = f z.val then (1:K) else 0
+  have nn (y) : 0 ≤ q y := by unfold q; split <;> grind
+  have lower := (liveMean s).nonneg q nn
+  change 0 < (liveMean s).avg q
+  have ne : (liveMean s).avg q ≠ 0 := by
+    intro e
+    have he := (liveMean s).faithful q nn e z
+    unfold q at he
+    rw [if_pos rfl] at he
+    grind
+  grind
+
+def HasSupport (model : (Outcome → K) → Prop) (S : Outcome → Prop) : Prop :=
+  ∃ p, model p ∧ ∀ x, 0 < p x ↔ S x
+
+theorem same_binary_supports (S : Outcome → Prop) :
+    HasSupport (Realizes (K := K)) S ↔ HasSupport (Common (K := K)) S := by
+  constructor
+  · rintro ⟨p,h,e⟩
+    exact ⟨p,to_common p h,e⟩
+  · rintro ⟨p,h,e⟩
+    obtain ⟨x,hx⟩ := common_nonempty p h
+    exact eq3_support S ⟨x,(e x).mp hx⟩
+
+def fourAtoms (x : Outcome) : K := ticks x * (8:K)⁻¹
+
+theorem scaled (x : Outcome) : 8 * fourAtoms x = (ticks x : K) := by
+  unfold fourAtoms
+  have e : (8:K) * (8:K)⁻¹ = 1 := by grind
+  grind
+
+theorem common_target : Common (fourAtoms (K := K)) := by
+  let t : List Outcome := [target false false,target false true,
+    target true false,target true true]
+  have nn (x : Outcome) : (0:K) ≤ fourAtoms x := by
+    unfold fourAtoms ticks
+    split
+    · split <;> grind
+    · grind
+  have ht : weighted (fourAtoms (K := K)) t (fun _ => 1) = 1 := by
+    simp [t,weighted,fourAtoms,ticks,target]
+    grind
+  refine ⟨Outcome,⟨t,fourAtoms,nn,ht⟩,id,?_⟩
+  rintro ⟨a,b,c,d⟩
+  cases a <;> cases b <;> cases c <;> cases d <;>
+    simp [Source.sum,t,weighted,fourAtoms,ticks,target] <;> grind
+
+theorem eq3_separation :
+    (∀ S : Outcome → Prop,
+      HasSupport (Realizes (K := K)) S ↔ HasSupport (Common (K := K)) S) ∧
+    Common (fourAtoms (K := K)) ∧ ¬ Realizes (fourAtoms (K := K)) :=
+  ⟨same_binary_supports,common_target,eq3_excludes _ scaled⟩
+
+end Figure32a.Paper
