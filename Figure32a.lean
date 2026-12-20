@@ -1714,6 +1714,57 @@ theorem eq3_separation :
 
 end Figure32a.Paper
 
+namespace Figure32a.Profile
+
+abbrev TernaryOutcome := Fin 3 × Bit × Bit × Bit
+
+def printed : List TernaryOutcome :=
+  [(0,false,false,false),(0,false,true,false),(0,true,false,false),
+   (1,false,false,false),(1,true,false,false),(2,false,false,true),(2,true,true,false)]
+
+def aA (u : Bit) (v : Fin 3) : Fin 3 := if u then 2 else if v = 2 then 1 else 0
+def aB (a : Fin 3) (w : Bit) : Bit := xor w (a == 2)
+def aC (b : Bit) (v : Fin 3) (w : Bit) : Bit := !w && (b || v == 0)
+def aD (b _c u : Bit) : Bit := u && !b
+
+def outputA (u : Bit) (v : Fin 3) (w : Bit) : TernaryOutcome :=
+  let a := aA u v
+  let b := aB a w
+  let c := aC b v w
+  (a,b,c,aD b c u)
+
+def generatedA : List TernaryOutcome :=
+  [false,true].flatMap fun u => [0,1,2].flatMap fun v =>
+    [false,true].map (outputA u v)
+
+theorem printed_exact :
+    (∀ x ∈ printed, x ∈ generatedA) ∧ (∀ x ∈ generatedA, x ∈ printed) := by
+  decide +kernel
+
+-- In panel (c), U is unused and W is a pair of fair bits.
+def cB (a : Bit) (w : Pair) : Bit := !w.1 && (a == w.2)
+def cC (b v : Bit) : Bit := !b && v
+def cD (b c : Bit) (w : Pair) : Bit := if b then w.2 else c
+
+def outputC (v : Bit) (w : Pair) : Outcome :=
+  let a := v
+  let b := cB a w
+  let c := cC b v
+  (a,b,c,cD b c w)
+
+def lawC (x : Outcome) : Rat :=
+  (([false,true].flatMap fun v => pairs.map (outputC v)).count x : Rat) / 8
+
+theorem lawC_exact (a b c d : Bit) : lawC (a,b,c,d) = Both.candidate a b c d := by
+  cases a <;> cases b <;> cases c <;> cases d <;> decide +kernel
+
+theorem lawC_excluded : ¬ Paper.Realizes lawC := by
+  apply Paper.eq3_excludes
+  rintro ⟨a,b,c,d⟩
+  cases a <;> cases b <;> cases c <;> cases d <;> decide +kernel
+
+end Figure32a.Profile
+
 namespace Figure32a.Transfer
 
 variable {A B C D U V W : Type}
