@@ -1984,3 +1984,130 @@ theorem separation {U V W : Type} (g : PanelA T Bool Bool T U V W) :
   exact (eq _).symm.trans (panelC_exact a b c d)
 
 end Figure32a.Separator
+
+namespace Figure32a.Corrected
+open Figure32a.Transfer
+
+abbrev Event := Profile.TernaryOutcome
+
+-- The printed seven-event list with the D digit of (1,1,0,0) changed to 1.
+def corrected : List Event :=
+  [(0,false,false,false),(0,false,true,false),(0,true,false,false),
+   (1,false,false,false),(1,true,false,true),(2,false,false,true),(2,true,true,false)]
+
+theorem one_digit : ∀ a : Fin 3, ∀ b c d : Bool,
+    (a,b,c,d) ∈ corrected ↔
+      ((a,b,c,d) ∈ Profile.printed ∧ (a,b,c,d) ≠ (1,true,false,false)) ∨
+        (a,b,c,d) = (1,true,false,true) := by
+  decide +kernel
+
+theorem zero_rules : ∀ b c d, (0,b,c,d) ∈ corrected → d = false ∧ (b = true → c = false) := by
+  decide +kernel
+
+theorem one_rules : ∀ b c d, (1,b,c,d) ∈ corrected → c = false ∧ d = b := by
+  decide +kernel
+
+theorem two_rules : ∀ b c d, (2,b,c,d) ∈ corrected → c = b ∧ d = !b := by
+  decide +kernel
+
+-- One hidden parent of all four nodes realizes the corrected support exactly.
+theorem saturated_exact : ∀ a : Fin 3, ∀ b c d : Bool,
+    (∃ i : Fin 7, corrected[i]! = (a,b,c,d)) ↔ (a,b,c,d) ∈ corrected := by
+  decide +kernel
+
+theorem panelA_impossible {U V W : Type} (g : PanelA (Fin 3) Bool Bool Bool U V W)
+    (h : ∀ x, reaches g.out x ↔ x ∈ corrected) : False := by
+  have hit (a : Fin 3) (b c d : Bool) (mem : (a,b,c,d) ∈ corrected) :
+      ∃ u v w, g.a u v = a ∧ g.b a w = b ∧ g.c b v w = c ∧ g.d b c u = d := by
+    obtain ⟨u,v,w,e⟩ := (h _).mpr mem
+    simp only [PanelA.out,Prod.mk.injEq] at e
+    rcases e with ⟨rfl,rfl,rfl,rfl⟩
+    exact ⟨u,v,w,rfl,rfl,rfl,rfl⟩
+  have run (u : U) (v : V) (w : W) (a : Fin 3) (b : Bool)
+      (ha : g.a u v = a) (hb : g.b a w = b) :
+      (a,b,g.c b v w,g.d b (g.c b v w) u) ∈ corrected := by
+    apply (h _).mp
+    exact ⟨u,v,w,by simp [PanelA.out,ha,hb]⟩
+  have labels : ∀ a : Fin 3, a = 0 ∨ a = 1 ∨ a = 2 := by decide +kernel
+  obtain ⟨ua,va,_,a0,_,_,d0⟩ := hit 0 false false false (by decide)
+  obtain ⟨_,vb,wb,_,bb,cb,_⟩ := hit 0 false true false (by decide)
+  obtain ⟨_,_,wc,_,bc,_,_⟩ := hit 0 true false false (by decide)
+  obtain ⟨_,_,wd,_,bd,_,_⟩ := hit 1 false false false (by decide)
+  obtain ⟨ue,ve,we,ae,be,_,_⟩ := hit 1 true false true (by decide)
+  obtain ⟨_,_,wf,_,bf,_,_⟩ := hit 2 false false true (by decide)
+  obtain ⟨ug,vg,wg,ag,bg,cg,_⟩ := hit 2 true true false (by decide)
+  -- No row of A contains both 0 and 1: D(1,0,u) would be both 0 and 1.
+  have no01 (u : U) (v v' : V) (h0 : g.a u v = 0) (h1 : g.a u v' = 1) : False := by
+    obtain ⟨xd,xc⟩ := zero_rules _ _ _ (run u v wc 0 true h0 bc)
+    obtain ⟨yc,yd⟩ := one_rules _ _ _ (run u v' we 1 true h1 be)
+    rw [xc rfl] at xd
+    rw [yc] at yd
+    rw [xd] at yd
+    contradiction
+  -- No row of A contains both 1 and 2: D(0,0,u) would be both 0 and 1.
+  have no12 (u : U) (v v' : V) (h1 : g.a u v = 1) (h2 : g.a u v' = 2) : False := by
+    obtain ⟨xc,xd⟩ := one_rules _ _ _ (run u v wd 1 false h1 bd)
+    obtain ⟨yc,yd⟩ := two_rules _ _ _ (run u v' wf 2 false h2 bf)
+    rw [xc] at xd
+    rw [yc] at yd
+    rw [xd] at yd
+    contradiction
+  -- The row of the witness of 1101 is constantly 1.
+  have rowE (v : V) : g.a ue v = 1 := by
+    rcases labels (g.a ue v) with e|e|e
+    · exact False.elim (no01 ue v ve e ae)
+    · exact e
+    · exact False.elim (no12 ue ve v ae e)
+  have b1g : g.b 1 wg = false := by
+    cases e : g.b 1 wg with
+    | false => rfl
+    | true =>
+      have q := (one_rules _ _ _ (run ue vg wg 1 true (rowE vg) e)).1
+      rw [cg] at q
+      contradiction
+  have b1b : g.b 1 wb = true := by
+    cases e : g.b 1 wb with
+    | true => rfl
+    | false =>
+      have q := (one_rules _ _ _ (run ue vb wb 1 false (rowE vb) e)).1
+      rw [cb] at q
+      contradiction
+  have dg : g.d false false ug = true := by
+    obtain ⟨xc,xd⟩ := two_rules _ _ _ (run ug vg wf 2 false ag bf)
+    rw [xc] at xd
+    exact xd
+  have aag : g.a ua vg = 0 := by
+    rcases labels (g.a ua vg) with e|e|e
+    · exact e
+    · exact False.elim (no01 ua va vg a0 e)
+    · obtain ⟨xc,xd⟩ := two_rules _ _ _ (run ua vg wf 2 false e bf)
+      rw [xc,d0] at xd
+      contradiction
+  have b0g : g.b 0 wg = false := by
+    cases e : g.b 0 wg with
+    | false => rfl
+    | true =>
+      have q := (zero_rules _ _ _ (run ua vg wg 0 true aag e)).2 rfl
+      rw [cg] at q
+      contradiction
+  have agb : g.a ug vb = 2 := by
+    rcases labels (g.a ug vb) with e|e|e
+    · have c0 := (one_rules _ _ _ (run ue vb wg 1 false (rowE vb) b1g)).1
+      have q := (zero_rules _ _ _ (run ug vb wg 0 false e b0g)).1
+      rw [c0,dg] at q
+      contradiction
+    · exact False.elim (no12 ug vb vg e ag)
+    · exact e
+  have b2b : g.b 2 wb = true := by
+    cases e : g.b 2 wb with
+    | true => rfl
+    | false =>
+      have q := (two_rules _ _ _ (run ug vb wb 2 false agb e)).1
+      rw [cb] at q
+      contradiction
+  have x := (two_rules _ _ _ (run ug vb wb 2 true agb b2b)).1
+  have y := (one_rules _ _ _ (run ue vb wb 1 true (rowE vb) b1b)).1
+  rw [x] at y
+  contradiction
+
+end Figure32a.Corrected
