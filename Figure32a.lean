@@ -399,3 +399,150 @@ theorem independent_support (S : Outcome → Prop) (hs : ∃ x, S x) :
   exact ⟨hnorm,hzero,hS⟩
 
 end Figure32a
+
+namespace Figure32a.Weighted
+
+-- A binary probability table, including rows for unreachable histories.
+structure Row where
+  prob : Bit → Rat
+  nn : ∀ i, 0 ≤ prob i
+  total : prob false + prob true = 1
+
+def sum2 (f : Bit → Rat) := f false + f true
+
+theorem splitRow (f : Bit → Rat) (h : ∀ i, 0 ≤ f i) :
+    ∃ r : Row, ∀ i, sum2 f * r.prob i = f i := by
+  unfold sum2
+  by_cases e : f false + f true = 0
+  · have hf : f false ≤ f false + f true := by
+      simpa only [Rat.add_zero] using (Rat.add_le_add_left (c := f false)).mpr (h true)
+    have ht : f true ≤ f false + f true := by
+      simpa only [Rat.zero_add] using (Rat.add_le_add_right (c := f true)).mpr (h false)
+    rw [e] at hf ht
+    refine ⟨⟨fun i => if i then 0 else 1,by intro i; cases i <;> decide,by simp [Rat.add_zero]⟩,?_⟩
+    intro i
+    rw [e,Rat.zero_mul]
+    cases i
+    · exact Rat.le_antisymm (h false) hf
+    · exact Rat.le_antisymm (h true) ht
+  · have pos := Rat.lt_of_le_of_ne (Rat.add_nonneg (h false) (h true)) (Ne.symm e)
+    refine ⟨⟨fun i => f i / (f false + f true),?_,?_⟩,?_⟩
+    · intro i
+      exact Rat.mul_nonneg (h i) (Rat.le_of_lt (Rat.inv_pos.mpr pos))
+    · rw [Rat.div_def,Rat.div_def,← Rat.add_mul,Rat.mul_inv_cancel _ e]
+    · intro i
+      exact (Rat.mul_comm _ _).trans (Rat.div_mul_cancel e)
+
+abbrev Law := Bit → Bit → Bit → Bit → Rat
+
+def abc (p : Law) (a b c : Bit) := sum2 (p a b c)
+def ab (p : Law) (a b : Bit) := sum2 (abc p a b)
+def marginal (p : Law) (a : Bit) := sum2 (ab p a)
+
+structure Distribution (p : Law) : Prop where
+  nn : ∀ a b c d, 0 ≤ p a b c d
+  total : sum2 (marginal p) = 1
+
+-- V is copied to A. U and W each have one state. B,C,D use local stochastic rows.
+-- C can read V and B, while D can only read B and C.
+structure CopyModel where
+  V : Row
+  B : Bit → Row
+  C : Bit → Bit → Row
+  D : Bit → Bit → Row
+
+def output (m : CopyModel) : Law := fun a b c d =>
+  m.V.prob a * (m.B a).prob b * (m.C b a).prob c * (m.D b c).prob d
+
+
+-- A single conditional row for D works across both values of A.
+def SharedD (p : Law) : Prop :=
+  ∀ b c, ∃ r : Row, ∀ a d, abc p a b c * r.prob d = p a b c d
+
+theorem copy_iff (p : Law) (hp : Distribution p) :
+    (∃ m : CopyModel, output m = p) ↔ SharedD p := by
+  constructor
+  · rintro ⟨m,rfl⟩ b c
+    refine ⟨m.D b c,?_⟩
+    intro a d
+    simp only [abc,sum2,output,← Rat.mul_add,(m.D b c).total,Rat.mul_one]
+  · intro hd
+    have hc (a b c) : 0 ≤ abc p a b c :=
+      Rat.add_nonneg (hp.nn a b c false) (hp.nn a b c true)
+    have hb (a b) : 0 ≤ ab p a b :=
+      Rat.add_nonneg (hc a b false) (hc a b true)
+    have ha (a) : 0 ≤ marginal p a :=
+      Rat.add_nonneg (hb a false) (hb a true)
+    have bs (a) := splitRow (ab p a) (hb a)
+    have cs (b a) := splitRow (abc p a b) (hc a b)
+    refine ⟨⟨⟨marginal p,ha,hp.total⟩,fun a => Classical.choose (bs a),
+      fun b a => Classical.choose (cs b a),fun b c => Classical.choose (hd b c)⟩,?_⟩
+    funext a b c d
+    dsimp only [output]
+    rw [marginal,Classical.choose_spec (bs a) b,ab,Classical.choose_spec (cs b a) c]
+    exact Classical.choose_spec (hd b c) a d
+
+-- If a BC pair appears with one A value, it cannot appear with the other.
+def DisjointSlices (p : Law) : Prop :=
+  ∀ b c, abc p false b c = 0 ∨ abc p true b c = 0
+
+theorem disjoint_exact (p : Law) (hp : Distribution p) (hd : DisjointSlices p) :
+    ∃ m : CopyModel, output m = p := by
+  apply (copy_iff p hp).mpr
+  intro b c
+  have rows (a) : ∃ r : Row, ∀ d, abc p a b c * r.prob d = p a b c d :=
+    splitRow _ (hp.nn a b c)
+  have zero (a) (h : abc p a b c = 0) (r : Row) (d : Bit) :
+      abc p a b c * r.prob d = p a b c d := by
+    obtain ⟨s,hs⟩ := rows a
+    rw [← hs d,h,Rat.zero_mul,Rat.zero_mul]
+  rcases hd b c with h | h
+  · obtain ⟨r,hr⟩ := rows true
+    refine ⟨r,?_⟩
+    intro a
+    cases a
+    · exact zero false h r
+    · exact hr
+  · obtain ⟨r,hr⟩ := rows false
+    refine ⟨r,?_⟩
+    intro a
+    cases a
+    · exact hr
+    · exact zero true h r
+
+end Figure32a.Weighted
+
+namespace Figure32a.Weighted
+
+-- Explicit stochastic submodel of the graph. U and W have one state each,
+-- so only V needs to be summed out. The C kernel never reads A directly.
+structure OneSource where
+  V : Row
+  A : Bit → Row
+  B : Bit → Row
+  C : Bit → Bit → Row
+  D : Bit → Bit → Row
+
+def visible (g : OneSource) : Law := fun a b c d =>
+  sum2 fun v => g.V.prob v * (g.A v).prob a * (g.B a).prob b *
+    (g.C b v).prob c * (g.D b c).prob d
+
+def point (v : Bit) : Row where
+  prob i := if v = i then 1 else 0
+  nn := by intro i; split <;> decide
+  total := by cases v <;> simp [Rat.add_zero,Rat.zero_add]
+
+def embed (m : CopyModel) : OneSource :=
+  ⟨m.V,point,m.B,m.C,m.D⟩
+
+theorem marginalize (m : CopyModel) : visible (embed m) = output m := by
+  funext a b c d
+  cases a <;> simp [visible,embed,point,sum2,output,Rat.mul_zero,
+    Rat.zero_mul,Rat.add_zero,Rat.zero_add]
+
+theorem weighted_disjoint (p : Law) (hp : Distribution p) (hd : DisjointSlices p) :
+    ∃ g : OneSource, visible g = p := by
+  obtain ⟨m,hm⟩ := disjoint_exact p hp hd
+  exact ⟨embed m,(marginalize m).trans hm⟩
+
+end Figure32a.Weighted
