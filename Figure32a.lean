@@ -3358,3 +3358,229 @@ theorem side_realizes (e : Fin n) (ok : Side s p q) : Realizes E s :=
   ofTest E s e (side_test s p q ok)
 
 end Figure32a.Mixed
+
+namespace Figure32a.Mixed
+open ProfileTest Node Classical
+variable {X : Node → Type} {n : Nat} (s : Fin n → Assignment X) (m : X a)
+
+-- A row has priority at its own BC. Otherwise prefer a forced witness.
+noncomputable def decode (i : Fin n) (y : X b) (x : X c) : Fin n :=
+  if s i b = y ∧ s i c = x then i else
+  if h : anchor s y x then choose h else
+  if e : ∃ k, s k b = y ∧ s k c = x then choose e else i
+
+theorem decoded (i j : Fin n) :
+    let r := decode s i (s j b) (s j c)
+    s r b = s j b ∧ s r c = s j c := by
+  have e : ∃ k, s k b = s j b ∧ s k c = s j c := ⟨j,rfl,rfl⟩
+  simp only [decode,dif_pos e]
+  split
+  · assumption
+  · split
+    · next h => exact (choose_spec h).2
+    · exact choose_spec e
+
+theorem forced_other {i j : Fin n} (diff : s i b ≠ s j b) (f : forced s j (s j b)) :
+    forced s (decode s i (s j b) (s j c)) (s j b) := by
+  have e : anchor s (s j b) (s j c) := ⟨j,f,rfl,rfl⟩
+  simp only [decode,if_neg (fun h => diff h.1 : ¬ (s i b = s j b ∧ s i c = s j c)),dif_pos e]
+  exact (choose_spec e).1
+
+variable (p q : X b)
+
+structure Single : Prop where
+  diff : p ≠ q
+  binary : ∀ i, s i b = p ∨ s i b = q
+  locked : ∀ i, s i a ≠ m → forced s i (s i b)
+  flexible : ∀ i, s i a = m → ¬ forced s i (s i b)
+  fixP : ∃ i, forced s i p ∧ s i b = p
+  fixQ : ∃ i, forced s i q ∧ s i b = q
+
+def Free (y : X b) := ∃ i, s i b = y ∧ ¬ anchor s y (s i c)
+
+variable (h : Single s m p q) (fp : Free s p) (fq : Free s q)
+
+-- The column j specifies C for either choice of B. On the opposite side
+-- use a free value if j is flexible and a forced value otherwise.
+theorem other (ok : Single s m p q) (xp : Free s p) (xq : Free s q) (j : Fin n) :
+    ∃ k, s k b ≠ s j b ∧
+      (s j a = m → ¬ anchor s (s k b) (s k c)) ∧
+      (s j a ≠ m → forced s k (s k b)) := by
+  have go (y : X b) (ne : y ≠ s j b) (free : Free s y)
+      (fix : ∃ i, forced s i y ∧ s i b = y) :
+      ∃ k, s k b ≠ s j b ∧ (s j a = m → ¬ anchor s (s k b) (s k c)) ∧
+        (s j a ≠ m → forced s k (s k b)) := by
+    by_cases e : s j a = m
+    · obtain ⟨i,rfl,hi⟩ := free
+      exact ⟨i,ne,fun _ => hi,fun z => False.elim (z e)⟩
+    · obtain ⟨i,hi,rfl⟩ := fix
+      exact ⟨i,ne,fun z => False.elim (e z),fun _ => hi⟩
+  rcases ok.binary j with z|z
+  · exact go q (z.symm ▸ ok.diff.symm) xq ok.fixQ
+  · exact go p (z.symm ▸ ok.diff) xp ok.fixP
+
+noncomputable def nextB (i w : Fin n) := if s i a = m then s w b else s i b
+
+-- Select the A label from the decoded event on the column's own side.
+-- If a forced column meets a flexible row at the same BC, use the other side.
+theorem choice_row (ok : Single s m p q) (j k i : Fin n)
+    (ne : s k b ≠ s j b) (free : s j a = m → ¬ anchor s (s k b) (s k c))
+    (fixed : s j a ≠ m → forced s k (s k b)) :
+    ∃ l, (i = j → l = i) ∧ ∀ w,
+      let y := nextB s m l w
+      let x := if y = s j b then s j c else s k c
+      let r := decode s i y x
+      s r a = s l a ∧ s r b = y ∧ s r c = x := by
+  let r := decode s i (s j b) (s j c)
+  let t := decode s i (s k b) (s k c)
+  have dr := decoded s i j
+  have dt := decoded s i k
+  have diag (e : i = j) : r = i := by subst j; simp [r,decode]
+  by_cases rm : s r a = m
+  · by_cases jm : s j a = m
+    · have tm : s t a = m := by
+        apply Classical.byContradiction
+        intro z
+        have f := ok.locked t z
+        have eq : s t b = s k b := dt.1
+        rw [eq] at f
+        exact free jm ⟨t,f,dt⟩
+      refine ⟨r,diag,?_⟩
+      intro w
+      have alt : s w b = s j b ∨ s w b = s k b := by
+        have := ok.binary w
+        have := ok.binary j
+        have := ok.binary k
+        grind
+      simp only [nextB,if_pos rm]
+      rcases alt with e|e
+      · rw [e,if_pos rfl]
+        exact ⟨rfl,dr⟩
+      · rw [e,if_neg ne]
+        exact ⟨tm.trans rm.symm,dt⟩
+    · have jf := ok.locked j jm
+      have eq : s i b = s j b := by
+        apply Classical.byContradiction
+        intro z
+        have f : forced s r (s j b) := forced_other s z jf
+        have er : s r b = s j b := dr.1
+        rw [← er] at f
+        exact ok.flexible r rm f
+      have ik : s i b ≠ s k b := fun z => ne (z.symm.trans eq)
+      have tf : forced s t (s k b) := forced_other s ik (fixed jm)
+      have tb : s t b = s k b := dt.1
+      have tm : s t a ≠ m := by
+        rw [← tb] at tf
+        exact fun z => ok.flexible t z tf
+      refine ⟨t,?_,?_⟩
+      · intro e
+        exact False.elim (jm (by rw [← e,← diag e]; exact rm))
+      · intro w
+        simp only [nextB,if_neg tm,tb,if_neg ne]
+        exact ⟨rfl,dt⟩
+  · refine ⟨r,diag,?_⟩
+    intro w
+    have rb : s r b = s j b := dr.1
+    simp only [nextB,if_neg rm,rb]
+    exact ⟨rfl,dr⟩
+
+theorem free_test (ok : Single s m p q) (xp : Free s p) (xq : Free s q) : Test E s := by
+  let k := fun j => choose (other s m p q ok xp xq j)
+  have plan (i j : Fin n) := choice_row s m p q ok j (k j) i
+    (choose_spec (other s m p q ok xp xq j)).1
+    (choose_spec (other s m p q ok xp xq j)).2.1
+    (choose_spec (other s m p q ok xp xq j)).2.2
+  let label := fun i j => choose (plan i j)
+  let B := fun t : Fin 4 → Fin n => nextB s m (label (t 0) (t 1)) (t 2)
+  let C := fun t : Fin 4 → Fin n => if B t = s (t 1) b then s (t 1) c else s (k (t 1)) c
+  let r := fun t : Fin 4 → Fin n => decode s (t 0) (B t) (C t)
+  have spec (t) : s (r t) a = s (label (t 0) (t 1)) a ∧ s (r t) b = B t ∧ s (r t) c = C t :=
+    (choose_spec (plan (t 0) (t 1))).2 (t 2)
+  refine ⟨r,?_,?_⟩
+  · intro i
+    have di : label i i = i := (choose_spec (plan i i)).1 rfl
+    have bi : B (fun _ => i) = s i b := by simp [B,di,nextB]
+    have ci : C (fun _ => i) = s i c := by simp [C,bi]
+    simp [r,bi,ci,decode]
+  · intro j t u lat par
+    cases j with
+    | a => rw [(spec t).1,(spec u).1,lat 0 (Or.inl rfl),lat 1 (Or.inr rfl)]
+    | b =>
+      have send_eq (v) : s (r v) b = nextB s m (r v) (v 2) := by
+        by_cases e : s (r v) a = m
+        · have z := (spec v).1.symm.trans e
+          rw [nextB,if_pos e,(spec v).2.1]
+          exact if_pos z
+        · exact (if_neg e).symm
+      have ha := par a rfl
+      by_cases e : s (r t) a = m
+      · have f := ha.symm.trans e
+        exact (show s (r t) b = s (t 2) b from (send_eq t).trans (if_pos e)).trans
+          ((congrArg (fun i => s i b) (lat 2 (Or.inl rfl))).trans
+            ((send_eq u).trans (if_pos f)).symm)
+      · exact (ok.locked _ e _ ha.symm).symm
+    | c =>
+      have eq := (spec t).2.1.symm.trans ((par b rfl).trans (spec u).2.1)
+      rw [(spec t).2.2,(spec u).2.2]
+      simp only [C,eq,lat 1 (Or.inl rfl)]
+    | d =>
+      have hb := (spec t).2.1.symm.trans ((par b (Or.inl rfl)).trans (spec u).2.1)
+      have hc := (spec t).2.2.symm.trans ((par c (Or.inr rfl)).trans (spec u).2.2)
+      simp only [r,hb,hc,lat 0 (Or.inl rfl)]
+
+theorem single_realizes (e : Fin n) (ok : Single s m p q) : Realizes E s := by
+  by_cases xp : Free s p
+  · by_cases xq : Free s q
+    · exact ofTest E s e (free_test s m p q ok xp xq)
+    · obtain ⟨i,_,hi⟩ := ok.fixQ
+      exact side_realizes s q p e ⟨ok.diff.symm,fun j => (ok.binary j).symm,⟨i,hi⟩,
+        fun j hj => Classical.byContradiction (fun z => xq ⟨j,hj,z⟩)⟩
+  · obtain ⟨i,_,hi⟩ := ok.fixP
+    exact side_realizes s p q e ⟨ok.diff,ok.binary,⟨i,hi⟩,
+      fun j hj => Classical.byContradiction (fun z => xp ⟨j,hj,z⟩)⟩
+
+-- Every A value in the support is one of at most three labels.
+theorem three_by_two (e : Fin n) (diff : p ≠ q)
+    (binary : ∀ i, s i b = p ∨ s i b = q)
+    (small : ∃ x y z, ∀ i, s i a = x ∨ s i a = y ∨ s i a = z) :
+    Realizes E s := by
+  have go (l r : X b) (bin : ∀ i, s i b = l ∨ s i b = r)
+      (no : ¬ ∃ i, forced s i l ∧ s i b = l) : Realizes E s := by
+    apply commonB_realize s e r
+    intro i
+    apply Classical.byContradiction
+    intro miss
+    have f : forced s i l := fun j h => (bin j).resolve_right (fun b' => miss ⟨j,h,b'⟩)
+    exact no ⟨i,f,f i rfl⟩
+  by_cases hp : ∃ i, forced s i p ∧ s i b = p
+  case neg => exact go p q binary hp
+  by_cases hq : ∃ i, forced s i q ∧ s i b = q
+  case neg => exact go q p (fun i => (binary i).symm) hq
+  by_cases all : ∀ i, forced s i (s i b)
+  · exact functionalB_realize s e (fun i j h => (all i j h.symm).symm)
+  obtain ⟨k,hk⟩ := Classical.not_forall.mp all
+  have transfer (i j) (same : s i a = s j a) (f : forced s i (s i b)) :
+      forced s j (s j b) := by
+    rw [f j same.symm]
+    exact fun l hl => f l (hl.trans same.symm)
+  apply single_realizes s (s k a) p q e
+  refine ⟨diff,binary,?_,?_,hp,hq⟩
+  · intro i hi
+    obtain ⟨u,fu,bu⟩ := hp
+    obtain ⟨v,fv,bv⟩ := hq
+    have uv : s u a ≠ s v a := fun z => diff ((fu v z.symm).symm.trans bv)
+    rw [← bu] at fu
+    rw [← bv] at fv
+    have uk : s u a ≠ s k a := fun z => hk (transfer u k z fu)
+    have vk : s v a ≠ s k a := fun z => hk (transfer v k z fv)
+    obtain ⟨x,y,z,h⟩ := small
+    have iu : s u a = s i a ∨ s v a = s i a := by
+      have := h u
+      have := h v
+      have := h k
+      have := h i
+      grind
+    exact iu.elim (fun t => transfer u i t fu) (fun t => transfer v i t fv)
+  · exact fun i h f => hk (transfer i k h f)
+
+end Figure32a.Mixed
