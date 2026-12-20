@@ -199,3 +199,112 @@ theorem figure32a_saturation : BinarySaturation := by
 
 #print axioms figure32a_saturation
 end Figure32a
+
+namespace Figure32a
+open Classical
+
+def pairs : List Pair := [(false,false),(false,true),(true,false),(true,true)]
+
+theorem allPairs (p : Pair) : p ∈ pairs := by
+  rcases p with ⟨a,b⟩
+  cases a <;> cases b <;> decide
+
+-- A plan is uniquely specified by its responses to false and true.
+def plan (p q : Pair) : Plans := fun a => if a then q else p
+
+noncomputable def plansFor (m : Model) : List (Subtype m.allow) :=
+  let all := pairs.flatMap fun p => pairs.map (plan p)
+  let ok := all.filter fun w => decide (m.allow w)
+  ok.pmap (fun w h => (⟨w,h⟩ : Subtype m.allow))
+    (fun _ h => of_decide_eq_true (List.mem_filter.mp h).2)
+
+theorem allPlans (m : Model) (w : Subtype m.allow) : w ∈ plansFor m := by
+  apply List.mem_pmap.mpr
+  refine ⟨w.val,List.mem_filter.mpr ⟨?_,decide_eq_true w.property⟩,rfl⟩
+  exact List.mem_flatMap.mpr ⟨_,allPairs (w.val false),List.mem_map.mpr
+    ⟨_,allPairs (w.val true),by funext a; cases a <;> rfl⟩⟩
+
+-- Each entry is one equally likely latent draw. Keep repeated outcomes.
+noncomputable def draws (m : Model) : List Outcome :=
+  pairs.flatMap fun u => [false,true].flatMap fun v =>
+    (plansFor m).map (generate m u v)
+
+theorem draws_support (m : Model) (x : Outcome) : x ∈ draws m ↔ support m x := by
+  simp only [draws,List.mem_flatMap,List.mem_map]
+  constructor
+  · rintro ⟨u,_,v,_,w,_,h⟩
+    exact ⟨u,v,w,h⟩
+  · rintro ⟨u,v,w,h⟩
+    exact ⟨u,allPairs u,v,by cases v <;> decide,w,allPlans m w,h⟩
+
+def mass (xs : List Outcome) (x : Outcome) : Rat :=
+  (xs.count x : Rat) / (xs.length : Rat)
+
+theorem positive_mass (xs : List Outcome) (x : Outcome) :
+    0 < mass xs x ↔ x ∈ xs := by
+  rw [mass,Rat.div_def]
+  constructor
+  · intro h
+    apply List.count_pos_iff.mp
+    cases hz : xs.count x with
+    | zero => simp [hz,Rat.zero_mul] at h
+    | succ => exact Nat.succ_pos _
+  · intro h
+    exact Rat.mul_pos (Rat.natCast_pos.mpr (List.count_pos_iff.mpr h))
+      (Rat.inv_pos.mpr (Rat.natCast_pos.mpr (List.length_pos_of_mem h)))
+
+def outcomes : List Outcome :=
+  pairs.flatMap fun ab => pairs.map fun cd => (ab.1,ab.2,cd)
+
+theorem oneSlot (x : Outcome) : outcomes.count x = 1 := by
+  rcases x with ⟨a,b,c,d⟩
+  cases a <;> cases b <;> cases c <;> cases d <;> decide
+
+theorem addDraw (xs labels : List Outcome) (x : Outcome) :
+    (labels.map fun y => (x :: xs).count y).sum =
+    (labels.map fun y => xs.count y).sum + labels.count x := by
+  induction labels with
+  | nil => simp
+  | cons y ys ih =>
+    simp only [List.map_cons,List.sum_cons,ih]
+    simp only [List.count_cons,beq_iff_eq]
+    by_cases h : x = y
+    · subst y; simp; omega
+    · simp [h,Ne.symm h]; omega
+
+theorem totalCount (xs : List Outcome) :
+    (outcomes.map fun y => xs.count y).sum = xs.length := by
+  induction xs with
+  | nil => decide
+  | cons x xs ih => rw [addDraw,ih,oneSlot,List.length_cons]
+
+theorem scaleCounts (xs labels : List Outcome) :
+    (labels.map (mass xs)).sum =
+      (((labels.map fun y => xs.count y).sum : Nat) : Rat) * (xs.length : Rat)⁻¹ := by
+  induction labels with
+  | nil => simp [Rat.zero_mul]
+  | cons y ys ih =>
+    rw [List.map_cons,List.sum_cons,ih,List.map_cons,List.sum_cons,
+        Rat.natCast_add,Rat.add_mul]
+    rfl
+
+theorem normalized (xs : List Outcome) (h : 0 < xs.length) :
+    (outcomes.map (mass xs)).sum = 1 := by
+  rw [scaleCounts,totalCount]
+  exact Rat.mul_inv_cancel _ (Rat.ne_of_gt (Rat.natCast_pos.mpr h))
+
+theorem uniform_support (S : Outcome → Prop) (hs : ∃ x, S x) :
+    ∃ m : Model, 0 < (draws m).length ∧
+      (outcomes.map (mass (draws m))).sum = 1 ∧
+      (∀ x, 0 ≤ mass (draws m) x) ∧
+      ∀ x, 0 < mass (draws m) x ↔ S x := by
+  obtain ⟨m,hm⟩ := figure32a_saturation S hs
+  obtain ⟨x,hx⟩ := hs
+  have hp := List.length_pos_of_mem ((draws_support m x).mpr ((hm x).mpr hx))
+  refine ⟨m,hp,normalized _ hp,?_,fun y =>
+    (positive_mass _ y).trans ((draws_support m y).trans (hm y))⟩
+
+  intro y
+  exact Rat.mul_nonneg Rat.natCast_nonneg
+    (Rat.le_of_lt (Rat.inv_pos.mpr (Rat.natCast_pos.mpr hp)))
+end Figure32a
