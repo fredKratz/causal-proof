@@ -3084,3 +3084,80 @@ theorem functionalB_realize (e : Fin n)
     ⟨fun i => ⟨i,rfl,trivial⟩,fun i j ha _ _ => h i j ha⟩
 
 end Figure32a.ProfileTest
+
+namespace Figure32a.ProfileTest
+open Node Classical
+variable {n : Nat} (s : Labels Node n)
+
+def abc (i : Fin n) := (s i a,s i b,s i c)
+
+def copyA : Labels Node n := fun i j => match j with
+  | d => s i a
+  | _ => s i j
+
+-- Select a requested event if its first three entries match, else any match.
+theorem restoreD (h : Test E (X := fun _ => Fin n) (copyA s)) :
+    Test E (X := fun _ => Fin n) s := by
+  obtain ⟨r,diag,rule⟩ := h
+  let pick := fun i x => if abc s i = x then i else
+    if e : ∃ j, abc s j = x then choose e else i
+  let q := fun t : Fin 4 → Fin n => pick (t 0) (abc s (r t))
+  have first (t) : abc s (q t) = abc s (r t) := by
+    have ex : ∃ j, abc s j = abc s (r t) := ⟨_,rfl⟩
+    simp only [q,pick,dif_pos ex]
+    split
+    · assumption
+    · exact choose_spec ex
+  have ea t : s (q t) a = s (r t) a := congrArg Prod.fst (first t)
+  have eb t : s (q t) b = s (r t) b := congrArg (fun x => x.2.1) (first t)
+  have ec t : s (q t) c = s (r t) c := congrArg (fun x => x.2.2) (first t)
+  refine ⟨q,?_,?_⟩
+  · intro i
+    have eq : abc s (r (fun _ => i)) = abc s i :=
+      Prod.ext (congrFun (diag i) a) (Prod.ext (congrFun (diag i) b) (congrFun (diag i) c))
+    simp [q,pick,eq]
+  · intro j t u lat par
+    cases j with
+    | a =>
+      rw [ea,ea]
+      exact rule a t u lat (fun _ e => False.elim e)
+    | b =>
+      rw [eb,eb]
+      apply rule b t u lat
+      intro k hk
+      change k = a at hk
+      subst k
+      exact (ea t).symm.trans ((par a rfl).trans (ea u))
+    | c =>
+      rw [ec,ec]
+      apply rule c t u lat
+      intro k hk
+      change k = b at hk
+      subst k
+      exact (eb t).symm.trans ((par b rfl).trans (eb u))
+    | d =>
+      have hb := (eb t).symm.trans ((par b (Or.inl rfl)).trans (eb u))
+      have hc := (ec t).symm.trans ((par c (Or.inr rfl)).trans (ec u))
+      have ha : s (r t) a = s (r u) a := by
+        apply rule d t u lat
+        intro k hk
+        rcases hk with rfl|rfl
+        · exact hb
+        · exact hc
+      have eq : abc s (r t) = abc s (r u) := Prod.ext ha (Prod.ext hb hc)
+      simp only [q,lat 0 (Or.inl rfl),eq]
+
+theorem universal_iff_copy :
+    ProfileIncl (common Node) E ↔
+    ∀ (n : Nat), Fin n → ∀ z : Labels Node n,
+      Test E (X := fun _ => Fin n) (copyA z) := by
+  rw [profile_iff]
+  constructor
+  · intro incl m e z
+    apply incl m e
+    exact ⟨fun t => t (),fun _ => rfl,fun i t u same _ =>
+      congrArg (fun k => copyA z k i) (same () trivial)⟩
+  · intro all m e z _
+    exact restoreD z (all m e z)
+
+end Figure32a.ProfileTest
