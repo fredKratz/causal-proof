@@ -3584,3 +3584,208 @@ theorem three_by_two (e : Fin n) (diff : p ≠ q)
   · exact fun i h f => hk (transfer i k h f)
 
 end Figure32a.Mixed
+
+namespace Figure32a.Request
+open ProfileTest Node Mixed Classical
+variable {X : Node → Type} {n : Nat} (s : Fin n → Assignment X) (p q : X b)
+
+-- At a p-cell we may use a flexible substitute if all its q outputs
+-- are distinguishable from forced q outputs.
+def safe (i : Fin n) : Prop :=
+  ∀ j, s j a = s i a → s j b = q → ¬ anchor s q (s j c)
+
+structure Cover : Prop where
+  diff : p ≠ q
+  binary : ∀ i, s i b = p ∨ s i b = q
+  start : ∃ i, s i b = p ∧ forced s i p
+  fill : ∀ i, s i b = p → ∃ k, s k b = p ∧ s k c = s i c ∧ safe s q k
+
+variable (h : Cover s p q)
+noncomputable def leftIndex (j : Fin n) :=
+  if s j b = p then j else if e : has s j p then choose e else choose h.start
+
+theorem left_ok (j : Fin n) :
+    let l := leftIndex s p q h j
+    s l b = p ∧ (has s j p → fits s j p (s l c)) ∧ (¬ has s j p → forced s l p) := by
+  unfold leftIndex
+  split
+  · next e => exact ⟨e,fun _ => ⟨j,rfl,e,rfl⟩,fun z => False.elim (z ⟨j,rfl,e⟩)⟩
+  · split
+    · next e => exact ⟨(choose_spec e).2,fun _ =>
+        ⟨_,(choose_spec e).1,(choose_spec e).2,rfl⟩,fun z => False.elim (z e)⟩
+    · next e => exact ⟨(choose_spec h.start).1,fun r => False.elim (e r),
+        fun _ => (choose_spec h.start).2⟩
+
+noncomputable def route (v : X a) (w z : Fin n) : X b :=
+  if ¬ (∃ j, s j a = v ∧ s j b = p) ∨ (w = z ∧ s w a = v ∧ s w b = q) then q else p
+
+noncomputable def showC (j w : Fin n) (y : X b) : X c :=
+  if y = p then s (leftIndex s p q h j) c else if has s j p then s w c else s j c
+
+noncomputable def recover (i z : Fin n) (y : X b) (x : X c) : Fin n :=
+  if y = q ∧ ¬ anchor s q x then z else
+  if fits s i y x ∨ anchor s y x then readRow s i y x else
+  if e : ∃ k, s k b = y ∧ s k c = x ∧ safe s q k then choose e else i
+
+theorem atP (i j z : Fin n) (f : fits s i p (s (leftIndex s p q h j) c)) :
+    let x := s (leftIndex s p q h j) c
+    let r := recover s q i z p x
+    s r a = s i a ∧ s r b = p ∧ s r c = x := by
+  simp only [recover, h.diff, false_and, if_false, if_pos (Or.inl f)]
+  exact read_fit s f
+
+def Valid (i j : Fin n) (v : X a) : Prop :=
+  (i = j → v = s i a) ∧ ∀ w z,
+    let y := route s p q v w z
+    let x := showC s p q h j w y
+    let r := recover s q i z y x
+    s r a = v ∧ s r b = y ∧ s r c = x
+
+theorem substitute (i j : Fin n) (off : i ≠ j)
+    (miss : ¬ fits s i p (s (leftIndex s p q h j) c)) :
+    ∃ v, Valid s p q h i j v := by
+  let l := leftIndex s p q h j
+  let x := s l c
+  have le := left_ok s p q h j
+  have ex := h.fill l le.1
+  let k := recover s q i i p x
+  have fk : s k b = p ∧ s k c = x ∧ safe s q k := by
+    by_cases an : anchor s p x
+    · have e : k = readRow s i p x := by
+        simp [k,recover,h.diff,an]
+      rw [e]
+      obtain ⟨f,hb,hc⟩ := read_anchor s miss an
+      exact ⟨hb,hc,fun w a' b' => False.elim (h.diff ((f w a').symm.trans b'))⟩
+    · have m : ¬ fits s i p x := miss
+      have e : ∃ k, s k b = p ∧ s k c = x ∧ safe s q k := ex
+      simp only [k,recover,h.diff,false_and,if_false,m,an,or_self,dif_pos e]
+      exact choose_spec e
+  refine ⟨s k a,fun e => False.elim (off e),?_⟩
+  intro w z
+  by_cases req : w = z ∧ s w a = s k a ∧ s w b = q
+  · obtain ⟨rfl,ha,hb⟩ := req
+    have clean := fk.2.2 w ha hb
+    have col : has s j p := by
+      apply Classical.byContradiction
+      intro nj
+      have an : anchor s p x := ⟨l,le.2.2 nj,le.1,rfl⟩
+      have e : k = readRow s i p x := by simp [k,recover,h.diff,an]
+      rw [e] at ha
+      exact h.diff (((read_anchor s miss an).1 w ha).symm.trans hb)
+    have eq : route s p q (s k a) w w = q := if_pos (Or.inr ⟨rfl,ha,hb⟩)
+    simp only [eq,showC,if_neg h.diff.symm,if_pos col,recover,clean]
+    exact ⟨ha,hb,rfl⟩
+  · have avail : ∃ j, s j a = s k a ∧ s j b = p := ⟨k,rfl,fk.1⟩
+    have eq : route s p q (s k a) w z = p := if_neg (fun u => (u.resolve_right req) avail)
+    have same : recover s q i z p x = k := by simp [k,recover,h.diff]
+    simp only [eq,showC,if_true]
+    change s (recover s q i z p x) a = _ ∧ _
+    rw [same]
+    exact ⟨rfl,fk.1,fk.2.1⟩
+
+theorem chooseA (i j : Fin n) : ∃ v, Valid s p q h i j v := by
+  have l := left_ok s p q h j
+  have right (k : Fin n) (no : ¬ has s k p) : forced s k q := by
+    intro z ha
+    exact (h.binary z).resolve_left (fun e => no ⟨z,ha,e⟩)
+  by_cases lp : has s i p
+  · by_cases fit : fits s i p (s (leftIndex s p q h j) c)
+    · by_cases conflict : ¬ has s j p ∧ has s i q ∧ ¬ fits s i q (s j c)
+      · obtain ⟨nj,_,miss⟩ := conflict
+        have f := right j nj
+        have an : anchor s q (s j c) := ⟨j,f,f j rfl,rfl⟩
+        let k := readRow s i q (s j c)
+        obtain ⟨force,hb,hc⟩ := read_anchor s miss an
+        have no : ¬ has s k p := by
+          rintro ⟨u,hu,pu⟩
+          exact h.diff (pu.symm.trans (force u hu))
+        refine ⟨s k a,fun e => False.elim (nj (e ▸ lp)),?_⟩
+        intro w z
+        have eq : route s p q (s k a) w z = q := if_pos (Or.inl no)
+        simp [eq,showC,h.diff.symm,nj,recover,an]
+        exact ⟨rfl,hb,hc⟩
+      · refine ⟨s i a,fun _ => rfl,?_⟩
+        intro w z
+        by_cases req : w = z ∧ s w a = s i a ∧ s w b = q
+        · obtain ⟨rfl,ha,hb⟩ := req
+          have eq : route s p q (s i a) w w = q := if_pos (Or.inr ⟨rfl,ha,hb⟩)
+          simp only [eq,showC,if_neg h.diff.symm]
+          by_cases jp : has s j p
+          · have fw : fits s i q (s w c) := ⟨w,ha,hb,rfl⟩
+            by_cases an : anchor s q (s w c)
+            · simp [jp,recover,an,fw]
+              exact read_fit s fw
+            · simp [jp,recover,an,ha,hb]
+          · have an : anchor s q (s j c) := ⟨j,right j jp,right j jp j rfl,rfl⟩
+            have fj : fits s i q (s j c) := Classical.byContradiction
+              (fun miss => conflict ⟨jp,⟨w,ha,hb⟩,miss⟩)
+            simp [jp,recover,an]
+            exact read_fit s fj
+        · have eq : route s p q (s i a) w z = p :=
+            if_neg (fun u => (u.resolve_right req) lp)
+          simp only [eq,showC,if_true]
+          exact atP s p q h i j z fit
+    · apply substitute s p q h i j _ fit
+      intro e
+      subst j
+      exact fit (l.2.1 lp)
+  · by_cases e : i = j
+    · subst j
+      refine ⟨s i a,fun _ => rfl,?_⟩
+      intro w z
+      have eq : route s p q (s i a) w z = q := if_pos (Or.inl lp)
+      have an : anchor s q (s i c) := ⟨i,right i lp,right i lp i rfl,rfl⟩
+      have fi : fits s i q (s i c) := ⟨i,rfl,right i lp i rfl,rfl⟩
+      simp [eq,showC,h.diff.symm,lp,recover,an]
+      exact read_fit s fi
+    · apply substitute s p q h i j e
+      rintro ⟨z,ha,hb,_⟩
+      exact lp ⟨z,ha,hb⟩
+
+theorem request_test (ok : Cover s p q) : Test E s := by
+  let A := fun i j => choose (chooseA s p q ok i j)
+  let B := fun t : Fin 4 → Fin n => route s p q (A (t 0) (t 1)) (t 2) (t 3)
+  let C := fun t => showC s p q ok (t 1) (t 2) (B t)
+  let r := fun t => recover s q (t 0) (t 3) (B t) (C t)
+  have spec (t) :
+      s (r t) a = A (t 0) (t 1) ∧ s (r t) b = B t ∧ s (r t) c = C t :=
+    (choose_spec (chooseA s p q ok (t 0) (t 1))).2 (t 2) (t 3)
+  refine ⟨r,?_,?_⟩
+  · intro i
+    have ai : A i i = s i a := (choose_spec (chooseA s p q ok i i)).1 rfl
+    have bi : B (fun _ => i) = s i b := by
+      change route s p q (A i i) i i = _
+      rw [ai]
+      rcases ok.binary i with e|e
+      · have ex : ∃ j, s j a = s i a ∧ s j b = p := ⟨i,rfl,e⟩
+        simp [route,e,ok.diff,ex]
+      · exact (show route s p q (s i a) i i = q from if_pos (Or.inr ⟨rfl,rfl,e⟩)).trans e.symm
+    have ci : C (fun _ => i) = s i c := by
+      unfold C
+      rw [bi]
+      unfold showC
+      split
+      · next e => simp [leftIndex,e]
+      · split <;> rfl
+    have f : fits s i (s i b) (s i c) := ⟨i,rfl,rfl,rfl⟩
+    simp [r,bi,ci,recover,f,readRow]
+  · intro j t u lat par
+    cases j with
+    | a => rw [(spec t).1,(spec u).1,lat 0 (Or.inl rfl),lat 1 (Or.inr rfl)]
+    | b =>
+      have ha := (spec t).1.symm.trans ((par a rfl).trans (spec u).1)
+      rw [(spec t).2.1,(spec u).2.1]
+      simp only [B,ha,lat 2 (Or.inl rfl),lat 3 (Or.inr rfl)]
+    | c =>
+      have hb := (spec t).2.1.symm.trans ((par b rfl).trans (spec u).2.1)
+      rw [(spec t).2.2,(spec u).2.2]
+      simp only [C,hb,lat 1 (Or.inl rfl),lat 2 (Or.inr rfl)]
+    | d =>
+      have hb := (spec t).2.1.symm.trans ((par b (Or.inl rfl)).trans (spec u).2.1)
+      have hc := (spec t).2.2.symm.trans ((par c (Or.inr rfl)).trans (spec u).2.2)
+      simp only [r,hb,hc,lat 0 (Or.inl rfl),lat 3 (Or.inr rfl)]
+
+theorem request_realizes (e : Fin n) (ok : Cover s p q) : Realizes E s :=
+  ofTest E s e (request_test s p q ok)
+
+end Figure32a.Request
