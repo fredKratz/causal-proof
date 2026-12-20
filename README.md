@@ -19,3 +19,35 @@ Only Lean Std is required.
 
 For independent review, record the commit hash, declaration and findings in
 the proof map. Use a separate branch and worktree for proposed code changes.
+
+## Machine verification
+
+From the repository root run:
+
+```sh
+python3 ci/check.py
+python3 ci/test.py
+```
+
+The same commands run on GitHub pull requests, pushes to main and manual runs.
+Only a successful job including the negative controls counts as a machine pass.
+The first command prints JSON with the source SHA-256. Rejected means source
+policy failed. Inconclusive means a build, audit, replay or setup step failed.
+Inspect the log in either case. Both return nonzero.
+
+The checker compares the model through BinarySaturation with ci/statement.txt
+(from 6027ade), compiles from scratch with warnings treated as errors,
+checks the target type, audits transitive axioms for the seven named theorems
+and runs leanchecker. Only propext, Classical.choice and Quot.sound are allowed.
+The conservative token filter includes comments. Register any new Lean files
+and review the declaration list in ci/Audit.lean before expanding scope.
+
+Keep policy changes separate from proof submissions. Independently review
+workflow, statement and checker changes. A PR can edit its own workflow, so
+this check alone cannot enforce trust against a malicious submitter.
+Use isolated runners without secrets for untrusted code. Require the verify
+job and independent approval with stale reviews dismissed on protected main
+where supported. No automated merge, publication or mathematical sign-off.
+
+Adapted from [LeftToSolve verification](https://github.com/lefttosolve2/open-math-agents/blob/main/VERIFY.md)
+and [Expositions](https://expositions.dev/) review practices.
