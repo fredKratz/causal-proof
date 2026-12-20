@@ -10,7 +10,10 @@ run_cmd do
                ``Figure32a.conflictCase, ``Figure32a.triples,
                ``Figure32a.finish_ok, ``Figure32a.lift_exact,
                ``Figure32a.figure32a_saturation,
-               ``Figure32a.uniform_support, ``Figure32a.independent_support] do
+               ``Figure32a.uniform_support, ``Figure32a.independent_support,
+               ``Figure32a.Weighted.splitRow, ``Figure32a.Weighted.copy_iff,
+               ``Figure32a.Weighted.disjoint_exact, ``Figure32a.Weighted.marginalize,
+               ``Figure32a.Weighted.weighted_disjoint] do
     let axs ← Lean.collectAxioms decl
     for ax in axs do
       unless allowed.contains ax do
