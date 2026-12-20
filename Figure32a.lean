@@ -190,3 +190,12 @@ theorem lift_exact (S : Outcome → Prop) (g : Core (project S)) (x : Outcome) :
     change g.C b v w = c at hc
     rw [ha,hb,hc] at hr
     exact ⟨(r,d),v,w,by simp [generate,liftCore,ha,hb,hc,hr,finish,hx]⟩
+
+theorem figure32a_saturation : BinarySaturation := by
+  intro S hs
+  obtain ⟨⟨a,b,c,d⟩,hx⟩ := hs
+  obtain ⟨g⟩ := triples (T := project S) a (b,c) ⟨d,hx⟩
+  exact ⟨liftCore S g, lift_exact S g⟩
+
+#print axioms figure32a_saturation
+end Figure32a
