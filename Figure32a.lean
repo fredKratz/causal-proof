@@ -147,3 +147,46 @@ theorem triples (a₀ : Bit) (p₀ : Pair) (h₀ : T a₀ p₀) : Nonempty (Core
   have both : T a p ∧ T (!a) p := by cases x <;> cases a <;> simp_all
   rw [only p both.2] at both
   exact conflictCase a k l hit both.1 both.2 only
+
+def project (S : Outcome → Prop) (a : Bit) (p : Pair) : Prop :=
+  ∃ d, S (a,p.1,p.2,d)
+
+-- Keep the proposed bit whenever possible. Otherwise its complement is forced.
+noncomputable def finish (S : Outcome → Prop) (a b c i : Bit) : Bit :=
+  if S (a,b,c,i) then i else !i
+
+theorem finish_ok (S : Outcome → Prop) (a b c i : Bit)
+    (h : project S a (b,c)) : S (a,b,c,finish S a b c i) := by
+  obtain ⟨d,hd⟩ := h
+  change S (a,b,c,d) at hd
+  unfold finish
+  split
+  · assumption
+  · next hn =>
+      have ne : d ≠ i := by intro e; exact hn (e ▸ hd)
+      have eq : (!i) = d := by cases d <;> cases i <;> simp_all
+      rw [eq]; exact hd
+
+noncomputable def liftCore (S : Outcome → Prop) (g : Core (project S)) : Model where
+  allow := g.allow
+  A u v := g.A u.1 v
+  B := g.B
+  C := g.C
+  D b c u := finish S (g.readA u.1 (b,c)) b c u.2
+
+theorem lift_exact (S : Outcome → Prop) (g : Core (project S)) (x : Outcome) :
+    support (liftCore S g) x ↔ S x := by
+  constructor
+  · rintro ⟨⟨r,i⟩,v,w,rfl⟩
+    obtain ⟨ht,ha⟩ := g.sound r v w
+    dsimp [generate,liftCore]
+    rw [ha]
+    exact finish_ok S _ _ _ i ht
+  · rcases x with ⟨a,b,c,d⟩
+    intro hx
+    obtain ⟨r,v,w,ha,hb,hc⟩ := g.cover a (b,c) ⟨d,hx⟩
+    have hr := (g.sound r v w).2
+    change g.B a w = b at hb
+    change g.C b v w = c at hc
+    rw [ha,hb,hc] at hr
+    exact ⟨(r,d),v,w,by simp [generate,liftCore,ha,hb,hc,hr,finish,hx]⟩
