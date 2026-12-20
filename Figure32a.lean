@@ -3161,3 +3161,200 @@ theorem universal_iff_copy :
     exact restoreD z (all m e z)
 
 end Figure32a.ProfileTest
+
+namespace Figure32a.Mixed
+open ProfileTest Node Classical
+variable {X : Node → Type} {n : Nat} (s : Fin n → Assignment X) (p q : X b)
+
+def has (i : Fin n) (y : X b) := ∃ j, s j a = s i a ∧ s j b = y
+def fits (i : Fin n) (y : X b) (x : X c) := ∃ j, s j a = s i a ∧ s j b = y ∧ s j c = x
+def forced (i : Fin n) (y : X b) := ∀ j, s j a = s i a → s j b = y
+def anchor (y : X b) (x : X c) := ∃ j, forced s j y ∧ s j b = y ∧ s j c = x
+
+structure Side : Prop where
+  diff : p ≠ q
+  binary : ∀ i, s i b = p ∨ s i b = q
+  start : ∃ i, s i b = p
+  anchors : ∀ i, s i b = p → anchor s p (s i c)
+
+-- D first tries the requested row, then another event of the same A,
+-- then a forced label. Only the row and visible B,C are available.
+noncomputable def readRow (i : Fin n) (y : X b) (x : X c) : Fin n :=
+  if s i b = y ∧ s i c = x then i else
+  if e : fits s i y x then choose e else
+  if e : anchor s y x then choose e else i
+
+theorem read_fit {i y x} (h : fits s i y x) :
+    let r := readRow s i y x
+    s r a = s i a ∧ s r b = y ∧ s r c = x := by
+  simp only [readRow,dif_pos h]
+  split
+  · exact ⟨rfl,by assumption⟩
+  · exact choose_spec h
+
+theorem read_anchor {i y x} (h : ¬ fits s i y x) (e : anchor s y x) :
+    let r := readRow s i y x
+    forced s r y ∧ s r b = y ∧ s r c = x := by
+  have m : ¬ (s i b = y ∧ s i c = x) := fun z => h ⟨i,rfl,z⟩
+  simp only [readRow,if_neg m,dif_neg h,dif_pos e]
+  exact choose_spec e
+
+noncomputable def send (v : X a) (w : Fin n) : X b :=
+  if ¬ (∃ j, s j a = v ∧ s j b = p) ∨ (s w a = v ∧ s w b = q) then q else p
+
+variable (h : Side s p q)
+
+noncomputable def left (j : Fin n) : Fin n :=
+  if s j b = p then j else
+  if e : has s j p then choose e else choose h.start
+
+theorem left_spec (j : Fin n) : s (left s p q h j) b = p ∧
+    (has s j p → fits s j p (s (left s p q h j) c)) := by
+  unfold left
+  split
+  · next e => exact ⟨e,fun _ => ⟨j,rfl,e,rfl⟩⟩
+  · split
+    · next e => exact ⟨(choose_spec e).2,fun _ =>
+        ⟨_,(choose_spec e).1,(choose_spec e).2,rfl⟩⟩
+    · next e => exact ⟨choose_spec h.start,fun r => False.elim (e r)⟩
+
+noncomputable def emit (j w : Fin n) (y : X b) : X c :=
+  if y = p then s (left s p q h j) c else if has s j p then s w c else s j c
+
+-- A chooses its label before W arrives. For each i,j the same label must
+-- work for every request w. On the diagonal it must be the requested A.
+def Works (i j : Fin n) (v : X a) : Prop :=
+  (i = j → v = s i a) ∧ ∀ w,
+    let y := send s p q v w
+    let x := emit s p q h j w y
+    let r := readRow s i y x
+    s r a = v ∧ s r b = y ∧ s r c = x
+
+theorem use_anchor {i j y x} (miss : ¬ fits s i y x) (e : anchor s y x)
+    (off : i ≠ j) (fixed : ∀ w, emit s p q h j w y = x) :
+    ∃ v, Works s p q h i j v := by
+  obtain ⟨force,hb,hc⟩ := read_anchor s miss e
+  let k := readRow s i y x
+  refine ⟨s k a,fun z => False.elim (off z),?_⟩
+  intro w
+  have sent : send s p q (s k a) w = y := by
+    unfold send
+    split
+    · next t =>
+      rcases t with t|⟨ha,hw⟩
+      · rcases h.binary k with l|l
+        · exact False.elim (t ⟨k,rfl,l⟩)
+        · exact l.symm.trans hb
+      · exact hw.symm.trans (force w ha)
+    · next t =>
+      have ex : ∃ l, s l a = s k a ∧ s l b = p := by
+        apply Classical.byContradiction
+        exact fun z => t (Or.inl z)
+      obtain ⟨l,ha,hl⟩ := ex
+      exact hl.symm.trans (force l ha)
+  simp only [sent,fixed]
+  exact ⟨rfl,hb,hc⟩
+
+theorem row (i j : Fin n) : ∃ v, Works s p q h i j v := by
+  have l := left_spec s p q h j
+  have right (k : Fin n) (no : ¬ has s k p) : forced s k q := by
+    intro z ha
+    exact (h.binary z).resolve_left (fun e => no ⟨z,ha,e⟩)
+  by_cases lp : has s i p
+  · by_cases fit : fits s i p (s (left s p q h j) c)
+    · by_cases conflict : ¬ has s j p ∧ has s i q ∧ ¬ fits s i q (s j c)
+      · obtain ⟨nj,_,miss⟩ := conflict
+        have f := right j nj
+        apply use_anchor s p q h miss ⟨j,f,f j rfl,rfl⟩
+        · exact fun e => nj (e ▸ lp)
+        · intro w
+          simp [emit,h.diff.symm,nj]
+      · refine ⟨s i a,fun _ => rfl,?_⟩
+        intro w
+        apply read_fit
+        change ∃ z, s z a = s i a ∧ s z b = p at lp
+        by_cases req : s w a = s i a ∧ s w b = q
+        · have eq : send s p q (s i a) w = q := if_pos (Or.inr req)
+          simp only [eq,emit,if_neg h.diff.symm]
+          split
+          · exact ⟨w,req.1,req.2,rfl⟩
+          · next nj =>
+            apply Classical.byContradiction
+            exact fun miss => conflict ⟨nj,⟨w,req⟩,miss⟩
+        · simp only [send,if_neg (show ¬ (¬ (∃ z, s z a = s i a ∧ s z b = p) ∨
+            (s w a = s i a ∧ s w b = q)) from fun z => (z.resolve_right req) lp),
+            emit]
+          exact fit
+    · apply use_anchor s p q h fit (h.anchors _ l.1)
+      · intro e
+        subst j
+        exact fit (l.2 lp)
+      · intro w
+        simp [emit]
+  · by_cases e : i = j
+    · subst j
+      refine ⟨s i a,fun _ => rfl,?_⟩
+      intro w
+      apply read_fit
+      have eq : send s p q (s i a) w = q := if_pos (Or.inl lp)
+      simp only [eq,emit,if_neg h.diff.symm,if_neg lp]
+      exact ⟨i,rfl,right i lp i rfl,rfl⟩
+    · have miss : ¬ fits s i p (s (left s p q h j) c) := by
+        rintro ⟨z,ha,hb,_⟩
+        exact lp ⟨z,ha,hb⟩
+      apply use_anchor s p q h miss (h.anchors _ l.1) e
+      intro w
+      simp [emit]
+
+theorem side_test (ok : Side s p q) : Test E s := by
+  let A := fun i j => choose (row s p q ok i j)
+  let B := fun i j w => send s p q (A i j) w
+  let C := fun i j w => emit s p q ok j w (B i j w)
+  let r := fun t : Fin 4 → Fin n => readRow s (t 0) (B (t 0) (t 1) (t 2)) (C (t 0) (t 1) (t 2))
+  have spec (t : Fin 4 → Fin n) :
+      s (r t) a = A (t 0) (t 1) ∧ s (r t) b = B (t 0) (t 1) (t 2) ∧
+      s (r t) c = C (t 0) (t 1) (t 2) :=
+    (choose_spec (row s p q ok (t 0) (t 1))).2 (t 2)
+  refine ⟨r,?_,?_⟩
+  · intro i
+    have ai : A i i = s i a := (choose_spec (row s p q ok i i)).1 rfl
+    have bi : B i i i = s i b := by
+      unfold B
+      rw [ai]
+      rcases ok.binary i with e|e
+      · have ex : ∃ j, s j a = s i a ∧ s j b = p := ⟨i,rfl,e⟩
+        simp [send,e,ok.diff,ex]
+      · exact (show send s p q (s i a) i = q from if_pos (Or.inr ⟨rfl,e⟩)).trans e.symm
+    have ci : C i i i = s i c := by
+      unfold C
+      rw [bi]
+      unfold emit
+      split
+      · next e => simp [left,e]
+      · split <;> rfl
+    change s (readRow s i (B i i i) (C i i i)) = s i
+    rw [bi,ci]
+    simp [readRow]
+  · intro j t u lat par
+    have hb (v) : s (r v) b = send s p q (s (r v) a) (v 2) := by
+      rw [(spec v).1]
+      exact (spec v).2.1
+    have hc (v) : s (r v) c = emit s p q ok (v 1) (v 2) (s (r v) b) := by
+      rw [(spec v).2.1]
+      exact (spec v).2.2
+    cases j with
+    | a => rw [(spec t).1,(spec u).1,lat 0 (Or.inl rfl),lat 1 (Or.inr rfl)]
+    | b => rw [hb t,hb u,par a rfl,lat 2 (Or.inl rfl)]
+    | c => rw [hc t,hc u,par b rfl,lat 1 (Or.inl rfl),lat 2 (Or.inr rfl)]
+    | d =>
+      have eq (v) : r v = readRow s (v 0) (s (r v) b) (s (r v) c) := by
+        rw [(spec v).2.1,(spec v).2.2]
+      have er : r t = r u := by
+        refine (eq t).trans (Eq.trans ?_ (eq u).symm)
+        rw [lat 0 (Or.inl rfl),par b (Or.inl rfl),par c (Or.inr rfl)]
+      rw [er]
+
+theorem side_realizes (e : Fin n) (ok : Side s p q) : Realizes E s :=
+  ofTest E s e (side_test s p q ok)
+
+end Figure32a.Mixed
