@@ -68,7 +68,18 @@ run_cmd do
                ``Figure32a.Transfer.coverage, ``Figure32a.Transfer.exact_iff,
                ``Figure32a.Separator.panelC_exact, ``Figure32a.Separator.zero_rules,
                ``Figure32a.Separator.one_rules, ``Figure32a.Separator.two_rules,
-               ``Figure32a.Separator.panelA_impossible, ``Figure32a.Separator.separation] do
+               ``Figure32a.Separator.panelA_impossible, ``Figure32a.Separator.separation,
+               ``Figure32a.ThreeNode.marg_nonneg, ``Figure32a.ThreeNode.given_nonneg,
+               ``Figure32a.ThreeNode.given_sum, ``Figure32a.ThreeNode.marg_given,
+               ``Figure32a.ThreeNode.three_saturated, ``Figure32a.ThreeNode.weighted_const_mul,
+               ``Figure32a.ThreeNode.lift_law, ``Figure32a.ThreeNode.panelE_functional,
+               ``Figure32a.ProfileTest.toTest, ``Figure32a.ProfileTest.ofTest,
+               ``Figure32a.ProfileTest.realizes_iff, ``Figure32a.ProfileTest.relabel,
+               ``Figure32a.ProfileTest.compress, ``Figure32a.ProfileTest.profile_iff,
+               ``Figure32a.ProfileTest.chain, ``Figure32a.ProfileTest.embed,
+               ``Figure32a.ProfileTest.top, ``Figure32a.ProfileTest.e_to_f,
+               ``Figure32a.ProfileTest.f_to_g, ``Figure32a.ProfileTest.all_targets,
+               ``Figure32a.ProfileTest.missing_in_g] do
     let axs ← Lean.collectAxioms decl
     for ax in axs do
       unless allowed.contains ax do
