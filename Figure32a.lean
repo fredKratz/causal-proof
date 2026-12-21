@@ -6533,3 +6533,152 @@ theorem def5_iff {n : Nat} (e0 : Fin n) (s : Fin n → Assignment X) :
     exact of_mechanism s m hm
 
 end Figure32a.Def5Bridge
+
+namespace Figure32a.GrowingZ
+variable {K : Type} (bad : K → K → Bool → Prop)
+
+-- A bad pair may not choose the same indicated bit. A self-pair bans a bit.
+def Safe (p : K → Bool) := ∀ i j b, bad i j b → p i = b → p j = b → False
+
+inductive Force (k : K) (b : Bool) : K → Bool → Prop
+  | seed : Force k b k b
+  | step {i j t} : Force k b i t → (bad i j t ∨ bad j i t) → Force k b j (!t)
+
+def Consistent (k : K) (b : Bool) :=
+  ∀ i t, Force bad k b i t → Force bad k b i (!t) → False
+
+theorem extendPlan {p : K → Bool} (base : Safe bad p) (k : K) (b : Bool) :
+    Consistent bad k b ↔ ∃ q, Safe bad q ∧ q k = b := by
+  classical
+  constructor
+  · intro ok
+    let q := fun i => if Force bad k b i true then true else
+      if Force bad k b i false then false else p i
+    have keep : ∀ i t, Force bad k b i t → q i = t := by
+      intro i t h
+      cases t with
+      | true => simp [q,h]
+      | false => simp [q,h,show ¬Force bad k b i true from ok i false h]
+    have unchanged : ∀ i t, q i = t → ¬Force bad k b i t → p i = t := by
+      intro i t eq no
+      by_cases h : Force bad k b i true
+      · exact False.elim (no (eq ▸ (show Force bad k b i (q i) by rw [keep i true h]; exact h)))
+      by_cases g : Force bad k b i false
+      · exact False.elim (no (eq ▸ (show Force bad k b i (q i) by rw [keep i false g]; exact g)))
+      simpa [q,h,g] using eq
+    refine ⟨q,?_,keep k b .seed⟩
+    intro i j t clash hi hj
+    have flip : (!t) ≠ t := by cases t <;> decide
+    apply base i j t clash
+    · exact unchanged i t hi fun h => flip ((keep j (!t) (.step h (.inl clash))).symm.trans hj)
+    · exact unchanged j t hj fun h => flip ((keep i (!t) (.step h (.inr clash))).symm.trans hi)
+  · rintro ⟨q,safe,eq⟩
+    have follows : ∀ i t, Force bad k b i t → q i = t := by
+      intro i t h
+      induction h with
+      | seed => exact eq
+      | @step i j t _ clash ih =>
+        have ne : q j ≠ t := by
+          intro e
+          exact clash.elim (fun c => safe i j t c ih e) (fun c => safe j i t c e ih)
+        cases t <;> cases e : q j <;> simp_all
+    intro i t h g
+    have e := (follows i t h).symm.trans (follows i (!t) g)
+    cases t <;> contradiction
+
+variable {A U V W C : Type} (row : U → V → A) (emit : Bool → V → W → C)
+    (target : A → Bool → C → Prop)
+
+-- Only cells in the same U row can collide. W and V can both differ.
+def conflict (i j : A × W) (b : Bool) : Prop :=
+  ∃ u v v', row u v = i.1 ∧ row u v' = j.1 ∧
+    (¬target i.1 b (emit b v i.2) ∨
+      (i.1 ≠ j.1 ∧ emit b v i.2 = emit b v' j.2))
+
+def Feasible :=
+  ∃ (Z : Type) (plan : Z → A × W → Bool) (decode : U → Z → Bool → C → A),
+    (∀ u v w z, let a := row u v; let b := plan z (a,w)
+                target a b (emit b v w) ∧ decode u z b (emit b v w) = a) ∧
+    (∀ a b c, target a b c → ∃ u v w z,
+      row u v = a ∧ plan z (a,w) = b ∧ emit b v w = c)
+
+theorem criterion (a0 : A) (nonempty : ∃ a b c, target a b c) :
+    Feasible row emit target ↔
+    (∃ p, Safe (conflict row emit target) p) ∧
+    ∀ a b c, target a b c → ∃ u v w, row u v = a ∧ emit b v w = c ∧
+      Consistent (conflict row emit target) (a,w) b := by
+  classical
+  constructor
+  · rintro ⟨Z,plan,decode,law,hit⟩
+    have safe : ∀ z, Safe (conflict row emit target) (plan z) := by
+      rintro z ⟨a,w⟩ ⟨a',w'⟩ b ⟨u,v,v',rfl,rfl,bad⟩ h g
+      have x := law u v w z
+      have y := law u v' w' z
+      dsimp only at x y bad
+      rw [h] at x
+      rw [g] at y
+      rcases bad with no | ⟨ne,e⟩
+      · exact no x.1
+      · rw [e] at x
+        exact ne (x.2.symm.trans y.2)
+    obtain ⟨a,b,c,t⟩ := nonempty
+    obtain ⟨_,_,_,z,_⟩ := hit a b c t
+    refine ⟨⟨_,safe z⟩,?_⟩
+    intro l y x hx
+    obtain ⟨u,v,w,s,h,e,f⟩ := hit l y x hx
+    exact ⟨u,v,w,h,f,(extendPlan _ (safe z) _ _).mpr ⟨_,safe s,e⟩⟩
+  · rintro ⟨⟨p,base⟩,loc⟩
+    let Z := {t : A × Bool × C // target t.1 t.2.1 t.2.2}
+    have witness : ∀ z : Z, ∃ q, Safe (conflict row emit target) q ∧
+        ∃ u v w, row u v = z.val.1 ∧ q (z.val.1,w) = z.val.2.1 ∧
+          emit z.val.2.1 v w = z.val.2.2 := by
+      rintro ⟨⟨a,b,c⟩,ht⟩
+      obtain ⟨u,v,w,h,e,ok⟩ := loc a b c ht
+      obtain ⟨q,s,g⟩ := (extendPlan _ base _ _).mp ok
+      exact ⟨q,s,u,v,w,h,g,e⟩
+    let plan := fun z => Classical.choose (witness z)
+    have safe : ∀ z, Safe (conflict row emit target) (plan z) :=
+      fun z => (Classical.choose_spec (witness z)).1
+    let seen := fun u z b c => ∃ v w, plan z (row u v,w) = b ∧ emit b v w = c
+    let decode := fun u z b c => if h : seen u z b c then row u (Classical.choose h) else a0
+    refine ⟨Z,plan,decode,?_,fun a b c ht =>
+      ?_⟩
+    · intro u v w z
+      let b := plan z (row u v,w)
+      constructor
+      · exact Classical.byContradiction fun no =>
+          safe z (row u v,w) (row u v,w) b ⟨u,v,v,rfl,rfl,.inl no⟩ rfl rfl
+      · have h : seen u z b (emit b v w) := ⟨v,w,rfl,rfl⟩
+        change decode u z b (emit b v w) = _
+        unfold decode
+        rw [dif_pos h]
+        obtain ⟨w',g,e⟩ := Classical.choose_spec h
+        exact Classical.byContradiction fun ne =>
+          safe z (row u (Classical.choose h),w') (row u v,w) b
+            ⟨u,_,v,rfl,rfl,.inr ⟨ne,e⟩⟩ g rfl
+    · let z : Z := ⟨(a,b,c),ht⟩
+      obtain ⟨u,v,w,h,e,f⟩ := (Classical.choose_spec (witness z)).2
+      exact ⟨u,v,w,z,h,e,f⟩
+
+end Figure32a.GrowingZ
+
+namespace Figure32a.GrowingZ
+open ProfileTest RowSplit
+
+theorem realizes {A U V W C : Type} {row : U → V → A} {emit : Bool → V → W → C}
+    {target : A → Bool → C → Prop} (h : Feasible row emit target)
+    {n : Nat} (s : Fin n → Assignment (alphabet A Bool C))
+    (inside : ∀ a b c, target a b c → ∃ k, event a b c = s k)
+    (cover : ∀ k, ∃ a b c, target a b c ∧ event a b c = s k) :
+    Realizes E s := by
+  obtain ⟨Z,plan,decode,law,hit⟩ := h
+  apply RowSplit.realizes row (fun a w z => plan z (a,w)) emit (fun _ => id)
+    s decode id (fun _ _ => rfl)
+  · exact fun u v w z => (law u v w z).2
+  · exact fun u v w z => inside _ _ _ (law u v w z).1
+  · intro k
+    obtain ⟨a,b,c,t,e⟩ := cover k
+    obtain ⟨u,v,w,z,rfl,rfl,rfl⟩ := hit a b c t
+    exact ⟨u,v,w,z,e⟩
+
+end Figure32a.GrowingZ
