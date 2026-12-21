@@ -5431,3 +5431,113 @@ theorem collision :
   decide +kernel
 
 end Figure32a.OverlapUZ
+
+namespace Figure32a.Refine
+open ProfileTest Node Classical
+variable {X Y : Node → Type} {n m : Nat}
+
+-- A and D share the refined event index through U. The other three
+-- sources and the original response table operate on projected indices.
+theorem lift_support (s : Fin n → Assignment X) (t : Fin m → Assignment Y)
+    (e : Fin m) (base : Realizes E s)
+    (recover : ∀ i j, s i b = s j b → s i c = s j c → s i d = s j d → s i a = s j a)
+    (proj : Fin m → Fin n) (refineA : Fin m → X a → Y a)
+    (coarse : Y a → X a) (left : ∀ i v, coarse (refineA i v) = v)
+    (diagA : ∀ i, refineA i (s (proj i) a) = t i a)
+    (encB : X b → Y b) (encC : X c → Y c)
+    (ib : ∀ x y, encB x = encB y → x = y) (ic : ∀ x y, encC x = encC y → x = y)
+    (diagB : ∀ i, encB (s (proj i) b) = t i b)
+    (diagC : ∀ i, encC (s (proj i) c) = t i c)
+    (full : ∀ i j, Columns.available t (refineA i (s j a)) (encB (s j b)) (encC (s j c))) :
+    Realizes E t := by
+  obtain ⟨r,diag,locality⟩ := toTest E s base
+  let old := fun u : Fin 4 → Fin m => fun l => proj (u l)
+  let j := fun u => r (old u)
+  let A := fun u => refineA (u 0) (s (j u) a)
+  let B := fun u => encB (s (j u) b)
+  let C := fun u => encC (s (j u) c)
+  let R := fun u => Color.selectEvent t (u 0) (A u) (B u) (C u)
+  have spec (u) : t (R u) a = A u ∧ t (R u) b = B u ∧ t (R u) c = C u := by
+    have ok : ∃ l, t l a = A u ∧ t l b = B u ∧ t l c = C u := full (u 0) (j u)
+    simp only [R,Color.selectEvent,dif_pos ok]
+    split
+    · assumption
+    · exact choose_spec ok
+  apply ofTest E t e
+  refine ⟨R,?_,?_⟩
+  · intro i
+    have eq : s (j (fun _ => i)) = s (proj i) := diag (proj i)
+    simp [R,A,B,C,eq,diagA,diagB,diagC,Color.selectEvent]
+  · intro node u v lat par
+    have src : ∀ l, E.reads node l → old u l = old v l :=
+      fun l h => congrArg proj (lat l h)
+    cases node with
+    | a =>
+      have ha : s (j u) a = s (j v) a :=
+        locality a _ _ src (fun _ h => False.elim h)
+      rw [(spec u).1,(spec v).1]
+      simp only [A,ha,lat 0 (Or.inl rfl)]
+    | b =>
+      have eq := (spec u).1.symm.trans ((par a rfl).trans (spec v).1)
+      have ha : s (j u) a = s (j v) a := by simpa [A,left] using congrArg coarse eq
+      rw [(spec u).2.1,(spec v).2.1]
+      apply congrArg encB
+      exact locality b _ _ src (by intro l h; change l = a at h; subst l; exact ha)
+    | c =>
+      have hb := ib _ _ ((spec u).2.1.symm.trans ((par b rfl).trans (spec v).2.1))
+      rw [(spec u).2.2,(spec v).2.2]
+      apply congrArg encC
+      exact locality c _ _ src (by intro l h; change l = b at h; subst l; exact hb)
+    | d =>
+      have hb := ib _ _ ((spec u).2.1.symm.trans ((par b (Or.inl rfl)).trans (spec v).2.1))
+      have hc := ic _ _ ((spec u).2.2.symm.trans ((par c (Or.inr rfl)).trans (spec v).2.2))
+      have hd : s (j u) d = s (j v) d := by
+        apply locality d _ _ src
+        intro l h
+        change l = b ∨ l = c at h
+        rcases h with rfl|rfl
+        · exact hb
+        · exact hc
+      have ha := recover _ _ hb hc hd
+      simp only [R,A,B,C,lat 0 (Or.inl rfl),ha,hb,hc]
+
+open OverlapUZ
+
+def alphabet (k : Nat) : Node → Type
+  | a | d => Fin 8 × Fin k
+  | b | c => Fin 8
+
+def original {k : Nat} (i : Fin (14*k)) : Fin 14 := ⟨i.val % 14, by omega⟩
+def copyId {k : Nat} (i : Fin (14*k)) : Fin k := ⟨i.val / 14, by omega⟩
+def pack {k : Nat} (i : Fin 14) (h : Fin k) : Fin (14*k) :=
+  ⟨i.val + 14*h.val, by omega⟩
+
+def copies (k : Nat) (i : Fin (14*k)) : Assignment (alphabet k) := fun node =>
+  match node with
+  | a => (target (original i) a,copyId i)
+  | b => target (original i) b
+  | c => target (original i) c
+  | d => (target (original i) d,copyId i)
+
+theorem unpack {k : Nat} (i : Fin 14) (h : Fin k) :
+    original (pack i h) = i ∧ copyId (pack i h) = h := by
+  constructor <;> apply Fin.ext <;> simp only [original,copyId,pack] <;> omega
+
+theorem arbitrary_overlap (k : Nat) (pos : 0 < k) : Realizes E (copies k) := by
+  apply lift_support target (copies k) (pack 0 ⟨0,pos⟩) overlap_realizes
+    _ original (fun i v => (v,copyId i)) Prod.fst (fun _ _ => rfl) (fun _ => rfl)
+    id id (fun _ _ h => h) (fun _ _ h => h) (fun _ => rfl) (fun _ => rfl)
+  · intro i j
+    exact ⟨pack j (copyId i),by simp [copies,(unpack j (copyId i)).1,(unpack j (copyId i)).2]; exact ⟨rfl,rfl,rfl⟩⟩
+  · decide +kernel
+
+-- An explicit injection of k distinct A and D labels at the very same BC.
+theorem shared_pair (k : Nat) (h : Fin k) :
+    copies k (pack 12 h) a = ((7 : Fin 8),h) ∧
+    copies k (pack 12 h) b = (0 : Fin 8) ∧
+    copies k (pack 12 h) c = (1 : Fin 8) ∧
+    copies k (pack 12 h) d = ((7 : Fin 8),h) := by
+  simp only [copies,(unpack 12 h).1,(unpack 12 h).2]
+  exact ⟨rfl,rfl,rfl,rfl⟩
+
+end Figure32a.Refine
