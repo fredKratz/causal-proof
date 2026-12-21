@@ -3584,3 +3584,723 @@ theorem three_by_two (e : Fin n) (diff : p ≠ q)
   · exact fun i h f => hk (transfer i k h f)
 
 end Figure32a.Mixed
+
+namespace Figure32a.Request
+open ProfileTest Node Mixed Classical
+variable {X : Node → Type} {n : Nat} (s : Fin n → Assignment X) (p q : X b)
+
+-- At a p-cell we may use a flexible substitute if all its q outputs
+-- are distinguishable from forced q outputs.
+def safe (i : Fin n) : Prop :=
+  ∀ j, s j a = s i a → s j b = q → ¬ anchor s q (s j c)
+
+structure Cover : Prop where
+  diff : p ≠ q
+  binary : ∀ i, s i b = p ∨ s i b = q
+  start : ∃ i, s i b = p ∧ forced s i p
+  fill : ∀ i, s i b = p → ∃ k, s k b = p ∧ s k c = s i c ∧ safe s q k
+
+variable (h : Cover s p q)
+noncomputable def leftIndex (j : Fin n) :=
+  if s j b = p then j else if e : has s j p then choose e else choose h.start
+
+theorem left_ok (j : Fin n) :
+    let l := leftIndex s p q h j
+    s l b = p ∧ (has s j p → fits s j p (s l c)) ∧ (¬ has s j p → forced s l p) := by
+  unfold leftIndex
+  split
+  · next e => exact ⟨e,fun _ => ⟨j,rfl,e,rfl⟩,fun z => False.elim (z ⟨j,rfl,e⟩)⟩
+  · split
+    · next e => exact ⟨(choose_spec e).2,fun _ =>
+        ⟨_,(choose_spec e).1,(choose_spec e).2,rfl⟩,fun z => False.elim (z e)⟩
+    · next e => exact ⟨(choose_spec h.start).1,fun r => False.elim (e r),
+        fun _ => (choose_spec h.start).2⟩
+
+noncomputable def route (v : X a) (w z : Fin n) : X b :=
+  if ¬ (∃ j, s j a = v ∧ s j b = p) ∨ (w = z ∧ s w a = v ∧ s w b = q) then q else p
+
+noncomputable def showC (j w : Fin n) (y : X b) : X c :=
+  if y = p then s (leftIndex s p q h j) c else if has s j p then s w c else s j c
+
+noncomputable def recover (i z : Fin n) (y : X b) (x : X c) : Fin n :=
+  if y = q ∧ ¬ anchor s q x then z else
+  if fits s i y x ∨ anchor s y x then readRow s i y x else
+  if e : ∃ k, s k b = y ∧ s k c = x ∧ safe s q k then choose e else i
+
+theorem atP (i j z : Fin n) (f : fits s i p (s (leftIndex s p q h j) c)) :
+    let x := s (leftIndex s p q h j) c
+    let r := recover s q i z p x
+    s r a = s i a ∧ s r b = p ∧ s r c = x := by
+  simp only [recover, h.diff, false_and, if_false, if_pos (Or.inl f)]
+  exact read_fit s f
+
+def Valid (i j : Fin n) (v : X a) : Prop :=
+  (i = j → v = s i a) ∧ ∀ w z,
+    let y := route s p q v w z
+    let x := showC s p q h j w y
+    let r := recover s q i z y x
+    s r a = v ∧ s r b = y ∧ s r c = x
+
+theorem substitute (i j : Fin n) (off : i ≠ j)
+    (miss : ¬ fits s i p (s (leftIndex s p q h j) c)) :
+    ∃ v, Valid s p q h i j v := by
+  let l := leftIndex s p q h j
+  let x := s l c
+  have le := left_ok s p q h j
+  have ex := h.fill l le.1
+  let k := recover s q i i p x
+  have fk : s k b = p ∧ s k c = x ∧ safe s q k := by
+    by_cases an : anchor s p x
+    · have e : k = readRow s i p x := by
+        simp [k,recover,h.diff,an]
+      rw [e]
+      obtain ⟨f,hb,hc⟩ := read_anchor s miss an
+      exact ⟨hb,hc,fun w a' b' => False.elim (h.diff ((f w a').symm.trans b'))⟩
+    · have m : ¬ fits s i p x := miss
+      have e : ∃ k, s k b = p ∧ s k c = x ∧ safe s q k := ex
+      simp only [k,recover,h.diff,false_and,if_false,m,an,or_self,dif_pos e]
+      exact choose_spec e
+  refine ⟨s k a,fun e => False.elim (off e),?_⟩
+  intro w z
+  by_cases req : w = z ∧ s w a = s k a ∧ s w b = q
+  · obtain ⟨rfl,ha,hb⟩ := req
+    have clean := fk.2.2 w ha hb
+    have col : has s j p := by
+      apply Classical.byContradiction
+      intro nj
+      have an : anchor s p x := ⟨l,le.2.2 nj,le.1,rfl⟩
+      have e : k = readRow s i p x := by simp [k,recover,h.diff,an]
+      rw [e] at ha
+      exact h.diff (((read_anchor s miss an).1 w ha).symm.trans hb)
+    have eq : route s p q (s k a) w w = q := if_pos (Or.inr ⟨rfl,ha,hb⟩)
+    simp only [eq,showC,if_neg h.diff.symm,if_pos col,recover,clean]
+    exact ⟨ha,hb,rfl⟩
+  · have avail : ∃ j, s j a = s k a ∧ s j b = p := ⟨k,rfl,fk.1⟩
+    have eq : route s p q (s k a) w z = p := if_neg (fun u => (u.resolve_right req) avail)
+    have same : recover s q i z p x = k := by simp [k,recover,h.diff]
+    simp only [eq,showC,if_true]
+    change s (recover s q i z p x) a = _ ∧ _
+    rw [same]
+    exact ⟨rfl,fk.1,fk.2.1⟩
+
+theorem chooseA (i j : Fin n) : ∃ v, Valid s p q h i j v := by
+  have l := left_ok s p q h j
+  have right (k : Fin n) (no : ¬ has s k p) : forced s k q := by
+    intro z ha
+    exact (h.binary z).resolve_left (fun e => no ⟨z,ha,e⟩)
+  by_cases lp : has s i p
+  · by_cases fit : fits s i p (s (leftIndex s p q h j) c)
+    · by_cases conflict : ¬ has s j p ∧ has s i q ∧ ¬ fits s i q (s j c)
+      · obtain ⟨nj,_,miss⟩ := conflict
+        have f := right j nj
+        have an : anchor s q (s j c) := ⟨j,f,f j rfl,rfl⟩
+        let k := readRow s i q (s j c)
+        obtain ⟨force,hb,hc⟩ := read_anchor s miss an
+        have no : ¬ has s k p := by
+          rintro ⟨u,hu,pu⟩
+          exact h.diff (pu.symm.trans (force u hu))
+        refine ⟨s k a,fun e => False.elim (nj (e ▸ lp)),?_⟩
+        intro w z
+        have eq : route s p q (s k a) w z = q := if_pos (Or.inl no)
+        simp [eq,showC,h.diff.symm,nj,recover,an]
+        exact ⟨rfl,hb,hc⟩
+      · refine ⟨s i a,fun _ => rfl,?_⟩
+        intro w z
+        by_cases req : w = z ∧ s w a = s i a ∧ s w b = q
+        · obtain ⟨rfl,ha,hb⟩ := req
+          have eq : route s p q (s i a) w w = q := if_pos (Or.inr ⟨rfl,ha,hb⟩)
+          simp only [eq,showC,if_neg h.diff.symm]
+          by_cases jp : has s j p
+          · have fw : fits s i q (s w c) := ⟨w,ha,hb,rfl⟩
+            by_cases an : anchor s q (s w c)
+            · simp [jp,recover,an,fw]
+              exact read_fit s fw
+            · simp [jp,recover,an,ha,hb]
+          · have an : anchor s q (s j c) := ⟨j,right j jp,right j jp j rfl,rfl⟩
+            have fj : fits s i q (s j c) := Classical.byContradiction
+              (fun miss => conflict ⟨jp,⟨w,ha,hb⟩,miss⟩)
+            simp [jp,recover,an]
+            exact read_fit s fj
+        · have eq : route s p q (s i a) w z = p :=
+            if_neg (fun u => (u.resolve_right req) lp)
+          simp only [eq,showC,if_true]
+          exact atP s p q h i j z fit
+    · apply substitute s p q h i j _ fit
+      intro e
+      subst j
+      exact fit (l.2.1 lp)
+  · by_cases e : i = j
+    · subst j
+      refine ⟨s i a,fun _ => rfl,?_⟩
+      intro w z
+      have eq : route s p q (s i a) w z = q := if_pos (Or.inl lp)
+      have an : anchor s q (s i c) := ⟨i,right i lp,right i lp i rfl,rfl⟩
+      have fi : fits s i q (s i c) := ⟨i,rfl,right i lp i rfl,rfl⟩
+      simp [eq,showC,h.diff.symm,lp,recover,an]
+      exact read_fit s fi
+    · apply substitute s p q h i j e
+      rintro ⟨z,ha,hb,_⟩
+      exact lp ⟨z,ha,hb⟩
+
+theorem request_test (ok : Cover s p q) : Test E s := by
+  let A := fun i j => choose (chooseA s p q ok i j)
+  let B := fun t : Fin 4 → Fin n => route s p q (A (t 0) (t 1)) (t 2) (t 3)
+  let C := fun t => showC s p q ok (t 1) (t 2) (B t)
+  let r := fun t => recover s q (t 0) (t 3) (B t) (C t)
+  have spec (t) :
+      s (r t) a = A (t 0) (t 1) ∧ s (r t) b = B t ∧ s (r t) c = C t :=
+    (choose_spec (chooseA s p q ok (t 0) (t 1))).2 (t 2) (t 3)
+  refine ⟨r,?_,?_⟩
+  · intro i
+    have ai : A i i = s i a := (choose_spec (chooseA s p q ok i i)).1 rfl
+    have bi : B (fun _ => i) = s i b := by
+      change route s p q (A i i) i i = _
+      rw [ai]
+      rcases ok.binary i with e|e
+      · have ex : ∃ j, s j a = s i a ∧ s j b = p := ⟨i,rfl,e⟩
+        simp [route,e,ok.diff,ex]
+      · exact (show route s p q (s i a) i i = q from if_pos (Or.inr ⟨rfl,rfl,e⟩)).trans e.symm
+    have ci : C (fun _ => i) = s i c := by
+      unfold C
+      rw [bi]
+      unfold showC
+      split
+      · next e => simp [leftIndex,e]
+      · split <;> rfl
+    have f : fits s i (s i b) (s i c) := ⟨i,rfl,rfl,rfl⟩
+    simp [r,bi,ci,recover,f,readRow]
+  · intro j t u lat par
+    cases j with
+    | a => rw [(spec t).1,(spec u).1,lat 0 (Or.inl rfl),lat 1 (Or.inr rfl)]
+    | b =>
+      have ha := (spec t).1.symm.trans ((par a rfl).trans (spec u).1)
+      rw [(spec t).2.1,(spec u).2.1]
+      simp only [B,ha,lat 2 (Or.inl rfl),lat 3 (Or.inr rfl)]
+    | c =>
+      have hb := (spec t).2.1.symm.trans ((par b rfl).trans (spec u).2.1)
+      rw [(spec t).2.2,(spec u).2.2]
+      simp only [C,hb,lat 1 (Or.inl rfl),lat 2 (Or.inr rfl)]
+    | d =>
+      have hb := (spec t).2.1.symm.trans ((par b (Or.inl rfl)).trans (spec u).2.1)
+      have hc := (spec t).2.2.symm.trans ((par c (Or.inr rfl)).trans (spec u).2.2)
+      simp only [r,hb,hc,lat 0 (Or.inl rfl),lat 3 (Or.inr rfl)]
+
+theorem request_realizes (e : Fin n) (ok : Cover s p q) : Realizes E s :=
+  ofTest E s e (request_test s p q ok)
+
+end Figure32a.Request
+
+namespace Figure32a.Color
+open ProfileTest Node Mixed Classical
+variable {X : Node → Type} {n : Nat} (s : Fin n → Assignment X) (p q : X b)
+
+def flex (i : Fin n) := ¬ forced s i (s i b)
+
+-- Edges join different flexible A labels sharing an observed BC pair.
+def Proper (color : X a → Bool) : Prop :=
+  ∀ i j, flex s i → flex s j → s i b = s j b → s i c = s j c →
+    color (s i a) = color (s j a) → s i a = s j a
+
+theorem same_flex {i j : Fin n} (ha : s i a = s j a) (fi : flex s i) : flex s j := by
+  intro fj
+  apply fi
+  intro k hk
+  exact (fj k (hk.trans ha)).trans (fj i ha).symm
+
+def candidates (y : X b) (x : X c) (k : Fin n) :=
+  s k b = y ∧ s k c = x ∧ flex s k
+
+-- Give a column a flexible label at its own BC if possible. Otherwise
+-- all labels there are forced, and the choice depends only on BC.
+noncomputable def mainAt (y : X b) (x : X c) (dflt : Fin n) :=
+  if h : ∃ k, candidates s y x k then choose h else
+  if h : ∃ k, s k b = y ∧ s k c = x then choose h else dflt
+
+noncomputable def main (j : Fin n) :=
+  if flex s j then j else mainAt s (s j b) (s j c) j
+
+theorem main_bc (j : Fin n) : s (main s j) b = s j b ∧ s (main s j) c = s j c := by
+  have h : ∃ k, s k b = s j b ∧ s k c = s j c := ⟨j,rfl,rfl⟩
+  unfold main
+  split
+  · exact ⟨rfl,rfl⟩
+  · unfold mainAt
+    split
+    · next e => exact ⟨(choose_spec e).1,(choose_spec e).2.1⟩
+    · exact choose_spec h
+
+theorem main_locked (j : Fin n) (h : forced s (main s j) (s (main s j) b)) :
+    (¬ ∃ k, candidates s (s j b) (s j c) k) ∧
+    ∀ dflt, main s j = mainAt s (s j b) (s j c) dflt := by
+  have fj : ¬ flex s j := by
+    intro e
+    rw [show main s j = j from if_pos e] at h
+    exact e h
+  have none : ¬ ∃ k, candidates s (s j b) (s j c) k := by
+    intro e
+    have eq : main s j = choose e := by simp [main,fj,mainAt,e]
+    rw [eq] at h
+    exact (choose_spec e).2.2 h
+  have ex : ∃ k, s k b = s j b ∧ s k c = s j c := ⟨j,rfl,rfl⟩
+  exact ⟨none,fun _ => by simp [main,fj,mainAt,none,ex]⟩
+
+-- Column response for C. On the column's own side preserve its original C.
+noncomputable def col (j : Fin n) (y : X b) : X c :=
+  if s j b = y then s j c else
+  if e : has s (main s j) y then s (choose e) c else s j c
+
+theorem col_fit (j : Fin n) (y : X b) (e : has s (main s j) y) :
+    fits s (main s j) y (col s j y) := by
+  unfold col
+  split
+  · next h => exact ⟨_,rfl,(main_bc s j).1.trans h,(main_bc s j).2⟩
+  · exact ⟨_,(choose_spec e).1,(choose_spec e).2,rfl⟩
+
+def overrideAt (i j : Fin n) := forced s i (s i b) ∧ has s (main s j) (s i b) ∧
+  col s j (s i b) = s i c
+
+noncomputable def label (i j : Fin n) := if overrideAt s i j then i else main s j
+
+theorem label_diag (i : Fin n) : label s i i = i := by
+  by_cases e : flex s i
+  · simp [label,main,e]
+  · have f : forced s i (s i b) := Classical.byContradiction e
+    have t : overrideAt s i i :=
+      ⟨f,⟨_,rfl,(main_bc s i).1⟩,by simp [col]⟩
+    exact if_pos t
+
+variable (color : X a → Bool)
+-- B uses the side requested by Z for its own color and the opposite side
+-- for the other color. Forced labels always use their unique side.
+noncomputable def side (l z : Fin n) :=
+  if flex s l then
+    if color (s l a) = color (s z a) then s z b else if s z b = p then q else p
+  else s l b
+
+theorem side_local {i j : Fin n} (z : Fin n) (ha : s i a = s j a) :
+    side s p q color i z = side s p q color j z := by
+  by_cases f : flex s i
+  · simp [side,f,same_flex s ha f,ha]
+  · have fi : forced s i (s i b) := Classical.byContradiction f
+    have fj : ¬ flex s j := fun g => f (same_flex s ha.symm g)
+    simp only [side,if_neg f,if_neg fj]
+    exact (fi j ha.symm).symm
+
+theorem side_has (bin : ∀ i, s i b = p ∨ s i b = q) (l z : Fin n) :
+    has s l (side s p q color l z) := by
+  unfold side
+  split
+  · next f =>
+    have ex : ∃ k, s k a = s l a ∧ s k b ≠ s l b := by
+      apply Classical.byContradiction
+      exact fun t => f (fun k h => Classical.byContradiction (fun u => t ⟨k,h,u⟩))
+    obtain ⟨k,hk,ne⟩ := ex
+    have := bin k
+    have := bin l
+    have := bin z
+    unfold has
+    grind
+  · exact ⟨l,rfl,rfl⟩
+
+theorem side_color (diff : p ≠ q) (i j z : Fin n) (fi : flex s i) (fj : flex s j)
+    (eq : side s p q color i z = side s p q color j z) :
+    color (s i a) = color (s j a) := by
+  simp only [side,if_pos fi,if_pos fj] at eq
+  cases hi : color (s i a) <;> cases hj : color (s j a) <;> cases hz : color (s z a) <;> grind
+
+-- A forced main label is canonical at any BC it can produce.
+theorem locked_at (j : Fin n) (y : X b) (x : X c) (fit : fits s (main s j) y x)
+    (cx : col s j y = x) (f : ¬ flex s (main s j)) :
+    (¬ ∃ k, candidates s y x k) ∧ ∀ dflt, main s j = mainAt s y x dflt := by
+  have force : forced s (main s j) (s (main s j) b) := Classical.byContradiction f
+  obtain ⟨k,hk,hb,_⟩ := fit
+  have eq := hb.symm.trans ((force k hk).trans (main_bc s j).1)
+  rw [eq] at cx ⊢
+  have ex : s j c = x := (show col s j (s j b) = s j c from if_pos rfl).symm.trans cx
+  rw [← ex]
+  exact main_locked s j force
+
+theorem distinguish (diff : p ≠ q) (good : Proper s color) (j k z : Fin n)
+    (y : X b) (x : X c)
+    (sj : side s p q color (main s j) z = y)
+    (sk : side s p q color (main s k) z = y)
+    (cj : col s j y = x) (ck : col s k y = x)
+    (hj : fits s (main s j) y x) (hk : fits s (main s k) y x) :
+    s (main s j) a = s (main s k) a := by
+  by_cases fj : flex s (main s j)
+  · obtain ⟨u,hu,bu,cu⟩ := hj
+    have fu := same_flex s hu.symm fj
+    by_cases fk : flex s (main s k)
+    · obtain ⟨v,hv,bv,cv⟩ := hk
+      have fv := same_flex s hv.symm fk
+      have eq := side_color s p q color diff _ _ z fj fk (sj.trans sk.symm)
+      exact hu.symm.trans ((good u v fu fv (bu.trans bv.symm) (cu.trans cv.symm)
+        (by rw [hu,hv]; exact eq)).trans hv)
+    · exact False.elim ((locked_at s k y x hk ck fk).1 ⟨u,bu,cu,fu⟩)
+  · have lk := locked_at s j y x hj cj fj
+    by_cases fk : flex s (main s k)
+    · obtain ⟨v,hv,bv,cv⟩ := hk
+      exact False.elim (lk.1 ⟨v,bv,cv,same_flex s hv.symm fk⟩)
+    · rw [lk.2 j,(locked_at s k y x hk ck fk).2 j]
+
+-- For the final output, prefer the requested row at its own ABC.
+noncomputable def selectEvent (i : Fin n) (v : X a) (y : X b) (x : X c) :=
+  if s i a = v ∧ s i b = y ∧ s i c = x then i else
+    if e : ∃ l, s l a = v ∧ s l b = y ∧ s l c = x then choose e else i
+
+theorem select_ok (i l : Fin n) (y : X b) (x : X c) (h : fits s l y x) :
+    let r := selectEvent s i (s l a) y x
+    s r a = s l a ∧ s r b = y ∧ s r c = x := by
+  unfold fits at h
+  simp only [selectEvent,dif_pos h]
+  split
+  · assumption
+  · exact choose_spec h
+
+theorem usable (i j : Fin n) (y : X b) (e : has s (label s i j) y) :
+    has s (main s j) y ∧ fits s (label s i j) y (col s j y) := by
+  unfold label at *
+  split at e
+  · next h =>
+    obtain ⟨k,ha,hb⟩ := e
+    have eq := hb.symm.trans (h.1 k ha)
+    rw [if_pos h,eq]
+    exact ⟨h.2.1,⟨i,rfl,rfl,h.2.2.symm⟩⟩
+  · next h =>
+    rw [if_neg h]
+    exact ⟨e,col_fit s j y e⟩
+
+theorem override_iff (i j : Fin n) (y : X b) (x : X c)
+    (e : has s (label s i j) y) (cx : col s j y = x) :
+    overrideAt s i j ↔ forced s i (s i b) ∧ y = s i b ∧ x = s i c := by
+  constructor
+  · intro h
+    rw [show label s i j = i from if_pos h] at e
+    obtain ⟨k,ha,hb⟩ := e
+    have eq := hb.symm.trans (h.1 k ha)
+    exact ⟨h.1,eq,cx.symm.trans (by rw [eq]; exact h.2.2)⟩
+  · rintro ⟨f,rfl,rfl⟩
+    exact ⟨f,(usable s i j _ e).1,cx⟩
+
+theorem decodeA (diff : p ≠ q) (bin : ∀ i, s i b = p ∨ s i b = q)
+    (good : Proper s color) (i j k z : Fin n) (y : X b) (x : X c)
+    (sj : side s p q color (label s i j) z = y)
+    (sk : side s p q color (label s i k) z = y)
+    (cj : col s j y = x) (ck : col s k y = x) :
+    s (label s i j) a = s (label s i k) a := by
+  have hj := side_has s p q color bin (label s i j) z
+  have hk := side_has s p q color bin (label s i k) z
+  rw [sj] at hj
+  rw [sk] at hk
+  have e := (override_iff s i j y x hj cj).trans (override_iff s i k y x hk ck).symm
+  by_cases ov : overrideAt s i j
+  · simp [label,ov,e.mp ov]
+  · have oj : label s i j = main s j := if_neg ov
+    have ok : label s i k = main s k := if_neg (mt e.mpr ov)
+    rw [oj] at sj hj ⊢
+    rw [ok] at sk hk ⊢
+    exact distinguish s p q color diff good j k z y x sj sk cj ck
+      (cj ▸ col_fit s j y hj) (ck ▸ col_fit s k y hk)
+
+theorem color_test (diff : p ≠ q) (bin : ∀ i, s i b = p ∨ s i b = q)
+    (good : Proper s color) : Test E s := by
+  let L := fun t : Fin 4 → Fin n => label s (t 0) (t 1)
+  let B := fun t => side s p q color (L t) (t 3)
+  let C := fun t => col s (t 1) (B t)
+  let r := fun t => selectEvent s (t 0) (s (L t) a) (B t) (C t)
+  have spec (t) : s (r t) a = s (L t) a ∧ s (r t) b = B t ∧ s (r t) c = C t :=
+    select_ok s _ _ _ _ (usable s _ _ _ (side_has s p q color bin (L t) (t 3))).2
+  refine ⟨r,?_,?_⟩
+  · intro i
+    have li : L (fun _ => i) = i := label_diag s i
+    have bi : B (fun _ => i) = s i b := by simp [B,li,side]
+    have ci : C (fun _ => i) = s i c := by simp [C,bi,col]
+    simp [r,li,bi,ci,selectEvent]
+  · intro j t u lat par
+    cases j with
+    | a =>
+      rw [(spec t).1,(spec u).1]
+      simp only [L,lat 0 (Or.inl rfl),lat 1 (Or.inr rfl)]
+    | b =>
+      have ha := (spec t).1.symm.trans ((par a rfl).trans (spec u).1)
+      rw [(spec t).2.1,(spec u).2.1]
+      unfold B
+      rw [lat 3 (Or.inr rfl)]
+      exact side_local s p q color _ ha
+    | c =>
+      have hb := (spec t).2.1.symm.trans ((par b rfl).trans (spec u).2.1)
+      rw [(spec t).2.2,(spec u).2.2]
+      simp only [C,hb,lat 1 (Or.inl rfl)]
+    | d =>
+      have hb := (spec t).2.1.symm.trans ((par b (Or.inl rfl)).trans (spec u).2.1)
+      have hc := (spec t).2.2.symm.trans ((par c (Or.inr rfl)).trans (spec u).2.2)
+      have row := lat 0 (Or.inl rfl)
+      have zz := lat 3 (Or.inr rfl)
+      have ha : s (L t) a = s (L u) a := by
+        have sj : side s p q color (label s (t 0) (t 1)) (t 3) = B u := hb
+        rw [row,zz] at sj
+        have cj : col s (t 1) (B u) = C u := by rw [← hb]; exact hc
+        unfold L
+        rw [row]
+        exact decodeA s p q color diff bin good (u 0) (t 1) (u 1) (u 3)
+          (B u) (C u) sj rfl cj rfl
+      simp only [r,row,ha,hb,hc]
+
+theorem color_realizes (e : Fin n) (diff : p ≠ q) (bin : ∀ i, s i b = p ∨ s i b = q)
+    (good : Proper s color) : Realizes E s :=
+  ofTest E s e (color_test s p q color diff bin good)
+
+theorem two_flexible (e : Fin n) (diff : p ≠ q) (bin : ∀ i, s i b = p ∨ s i b = q)
+    (x y : X a) (two : ∀ i, flex s i → s i a = x ∨ s i a = y) : Realizes E s := by
+  apply color_realizes s p q (fun v => decide (v = x)) e diff bin
+  intro i j fi fj _ _ eq
+  have := two i fi
+  have := two j fj
+  grind
+
+-- Two forced classes leave at most two flexible labels among four.
+theorem four_by_two (e : Fin n) (diff : p ≠ q) (bin : ∀ i, s i b = p ∨ s i b = q)
+    (small : ∃ x y v w, ∀ i, s i a = x ∨ s i a = y ∨ s i a = v ∨ s i a = w) :
+    Realizes E s := by
+  have go (l r : X b) (lr : ∀ i, s i b = l ∨ s i b = r)
+      (no : ¬ ∃ i, forced s i l ∧ s i b = l) : Realizes E s := by
+    apply commonB_realize s e r
+    intro i
+    apply Classical.byContradiction
+    intro miss
+    have f : forced s i l := fun j h => (lr j).resolve_right (fun b' => miss ⟨j,h,b'⟩)
+    exact no ⟨i,f,f i rfl⟩
+  by_cases hp : ∃ i, forced s i p ∧ s i b = p
+  case neg => exact go p q bin hp
+  by_cases hq : ∃ i, forced s i q ∧ s i b = q
+  case neg => exact go q p (fun i => (bin i).symm) hq
+  obtain ⟨u,fu,bu⟩ := hp
+  obtain ⟨v,fv,bv⟩ := hq
+  have uv : s u a ≠ s v a := fun h => diff ((fu v h.symm).symm.trans bv)
+  have avoid (i) (fi : flex s i) : s i a ≠ s u a ∧ s i a ≠ s v a := by
+    rw [← bu] at fu
+    rw [← bv] at fv
+    exact ⟨fun h => same_flex s h fi fu,fun h => same_flex s h fi fv⟩
+  by_cases pair : ∃ i j, flex s i ∧ flex s j ∧ s i a ≠ s j a
+  · obtain ⟨i,j,fi,fj,ij⟩ := pair
+    apply two_flexible s p q e diff bin (s i a) (s j a)
+    intro k fk
+    obtain ⟨x,y,z,w,h⟩ := small
+    have := h u
+    have := h v
+    have := h i
+    have := h j
+    have := h k
+    have := avoid i fi
+    have := avoid j fj
+    have := avoid k fk
+    grind
+  · apply color_realizes s p q (fun _ => false) e diff bin
+    intro i j fi fj _ _ _
+    exact Classical.byContradiction (fun ne => pair ⟨i,j,fi,fj,ne⟩)
+
+end Figure32a.Color
+
+namespace Figure32a.Columns
+open ProfileTest Node Color Classical
+variable {X : Node → Type} {n : Nat} (s : Fin n → Assignment X)
+
+def available (v : X a) (y : X b) (x : X c) :=
+  ∃ i, s i a = v ∧ s i b = y ∧ s i c = x
+
+-- none means flexible. The two other tags force p and q respectively.
+structure Family (p q : X b) (x y : X c) (tag : X a → Option Bool) : Prop where
+  diff : p ≠ q
+  binary : ∀ i, s i b = p ∨ s i b = q
+  left : ∀ i, tag (s i a) = some false → s i b = p ∧ s i c = x
+  right : ∀ i, tag (s i a) = some true → s i b = q ∧ s i c = y
+  lrep : ∃ l, tag l = some false ∧ available s l p x
+  rrep : ∃ r, tag r = some true ∧ available s r q y
+  normal : ∀ i, tag (s i a) = none → available s (s i a) q y
+  bridge : ∀ i, tag (s i a) = none → s i b = q → s i c ≠ y → available s (s i a) p x
+  extra : ∃ i, tag (s i a) = none ∧ s i b = q ∧ s i c ≠ y
+
+variable (p q : X b) (x y : X c) (tag : X a → Option Bool)
+
+-- The column value is the C output when B=q.
+noncomputable def column (extra : X c) (j : Fin n) :=
+  if s j b = q then s j c else if tag (s j a) = some false then extra else y
+
+noncomputable def send (v : X a) (w z : Fin n) :=
+  match tag v with
+  | some false => p
+  | some true => q
+  | none => if w = z ∧ s z a = v ∧ s z b = p then p else q
+
+noncomputable def emit (v : X c) (w : Fin n) (side : X b) :=
+  if side = q then v else if v = y then s w c else x
+
+-- On a forced row the label depends only on the column class. On a
+-- flexible row each extra column supplies a bridge between two BC pairs.
+def Plan (A : X c → X a) (P : Fin n → X a) : Prop :=
+  ∀ v, (v = y ∨ ∃ j, tag (s j a) = none ∧ s j b = q ∧ s j c = v) →
+    ∀ w z, let b' := send s p q tag (A v) w z
+           available s (A v) b' (emit s q x y v w b') ∧ (b' = p → A v = P z)
+
+theorem plan_exists (h : Family s p q x y tag) (extra : X c) (ne : extra ≠ y) (i : Fin n) :
+    ∃ A P, A (column s q y tag extra i) = s i a ∧ Plan s p q x y tag A P := by
+  cases ti : tag (s i a) with
+  | some t =>
+    obtain ⟨l,hl,al⟩ := h.lrep
+    obtain ⟨r,hr,ar⟩ := h.rrep
+    have pair (u v : X a) (hu : tag u = some false) (hv : tag v = some true)
+        (au : available s u p x) (av : available s v q y) :
+        Plan s p q x y tag (fun j => if j = y then v else u) (fun _ => u) := by
+      intro j _ w z
+      by_cases e : j = y
+      · subst j
+        simp [send,hv,emit,av,h.diff.symm]
+      · simp [e,send,hu,emit,h.diff,au]
+    cases t with
+    | false =>
+      obtain ⟨hb,hc⟩ := h.left i ti
+      exact ⟨_,_,by simp [column,hb,h.diff,ti,ne],pair _ _ ti hr ⟨i,rfl,hb,hc⟩ ar⟩
+    | true =>
+      obtain ⟨hb,hc⟩ := h.right i ti
+      exact ⟨_,_,by simp [column,hb,hc],pair _ _ hl ti al ⟨i,rfl,hb,hc⟩⟩
+  | none =>
+    let good := fun v => ∃ j, tag (s j a) = none ∧ s j b = q ∧ s j c = v
+    let A := fun v => if v = y ∨ (s i b = q ∧ s i c = v) then s i a else
+      if e : good v then s (choose e) a else s i a
+    refine ⟨A,fun z => s z a,?_,?_⟩
+    · by_cases e : s i b = q <;> simp [A,column,e,ti]
+    intro v hv w z
+    have props : tag (A v) = none ∧ available s (A v) q v ∧
+        (v ≠ y → available s (A v) p x) := by
+      by_cases eq : v = y
+      · subst v
+        simp [A,ti,h.normal i ti]
+      · have ex : good v := hv.resolve_left eq
+        by_cases own : s i b = q ∧ s i c = v
+        · have ae : A v = s i a := if_pos (Or.inr own)
+          rw [ae]
+          exact ⟨ti,⟨i,rfl,own⟩,fun _ => h.bridge i ti own.1 (own.2 ▸ eq)⟩
+        · have ae : A v = s (choose ex) a := by simp [A,eq,own,ex]
+          rw [ae]
+          obtain ⟨ht,hb,hc⟩ := choose_spec ex
+          exact ⟨ht,⟨_,rfl,hb,hc⟩,fun _ => h.bridge _ ht hb (fun zz => eq (hc.symm.trans zz))⟩
+    by_cases req : w = z ∧ s z a = A v ∧ s z b = p
+    · have e : send s p q tag (A v) w z = p := by simp [send,props.1,req]
+      simp only [e,emit,if_neg h.diff]
+      refine ⟨?_,fun _ => req.2.1.symm⟩
+      split
+      · rw [req.1]
+        exact ⟨z,req.2.1,req.2.2,rfl⟩
+      · exact props.2.2 (by assumption)
+    · have e : send s p q tag (A v) w z = q := by simp [send,props.1,req]
+      simp [e,emit,h.diff.symm,props.2.1]
+
+theorem family_test (h : Family s p q x y tag) : Test E s := by
+  obtain ⟨k,tk,bk,ne⟩ := h.extra
+  let V := column s q y tag (s k c)
+  have hv (j) : V j = y ∨ ∃ l, tag (s l a) = none ∧ s l b = q ∧ s l c = V j := by
+    unfold V column
+    split
+    next e =>
+      by_cases c0 : s j c = y
+      · exact Or.inl c0
+      have tj : tag (s j a) = none := by
+        cases t : tag (s j a) with
+        | none => rfl
+        | some b' =>
+          cases b' with
+          | false => exact False.elim (h.diff ((h.left j t).1.symm.trans e))
+          | true => exact False.elim (c0 (h.right j t).2)
+      exact Or.inr ⟨j,tj,e,rfl⟩
+    · split
+      · exact Or.inr ⟨k,tk,bk,rfl⟩
+      · exact Or.inl rfl
+  let plan := plan_exists s p q x y tag h (s k c) ne
+  let A := fun i => choose (plan i)
+  let P := fun i => choose (choose_spec (plan i))
+  have rows (i) : A i (V i) = s i a ∧ Plan s p q x y tag (A i) (P i) :=
+    choose_spec (choose_spec (plan i))
+  let av := fun t : Fin 4 → Fin n => A (t 0) (V (t 1))
+  let B := fun t => send s p q tag (av t) (t 2) (t 3)
+  let C := fun t => emit s q x y (V (t 1)) (t 2) (B t)
+  let r := fun t => selectEvent s (t 0) (av t) (B t) (C t)
+  have data (t) : available s (av t) (B t) (C t) ∧ (B t = p → av t = P (t 0) (t 3)) :=
+    (rows (t 0)).2 _ (hv (t 1)) (t 2) (t 3)
+  have spec (t) : s (r t) a = av t ∧ s (r t) b = B t ∧ s (r t) c = C t := by
+    have ex := (data t).1
+    unfold available at ex
+    simp only [r,selectEvent,dif_pos ex]
+    split
+    · assumption
+    · exact choose_spec ex
+  have sides (t) : B t = p ∨ B t = q := by
+    unfold B send
+    split
+    · exact Or.inl rfl
+    · exact Or.inr rfl
+    · split <;> simp
+  refine ⟨r,?_,?_⟩
+  · intro i
+    have ai : av (fun _ => i) = s i a := (rows i).1
+    have bi : B (fun _ => i) = s i b := by
+      unfold B
+      rw [ai]
+      cases ti : tag (s i a) with
+      | none =>
+        rcases h.binary i with bp|bq
+        · simp [send,ti,bp]
+        · simp [send,ti,bq,h.diff.symm]
+      | some v =>
+        cases v with
+        | false => simp [send,ti,(h.left i ti).1]
+        | true => simp [send,ti,(h.right i ti).1]
+    have ci : C (fun _ => i) = s i c := by
+      unfold C
+      rw [bi]
+      rcases h.binary i with bp|bq
+      · by_cases t : tag (s i a) = some false
+        · simp [emit,V,column,bp,h.diff,t,ne,(h.left i t).2]
+        · simp [emit,V,column,bp,h.diff,t]
+      · simp [emit,V,column,bq]
+    simp [r,ai,bi,ci,selectEvent]
+  · intro j t u lat par
+    cases j with
+    | a =>
+      rw [(spec t).1,(spec u).1]
+      simp only [av,lat 0 (Or.inl rfl),lat 1 (Or.inr rfl)]
+    | b =>
+      have ha := (spec t).1.symm.trans ((par a rfl).trans (spec u).1)
+      rw [(spec t).2.1,(spec u).2.1]
+      simp only [B,ha,lat 2 (Or.inl rfl),lat 3 (Or.inr rfl)]
+    | c =>
+      have hb := (spec t).2.1.symm.trans ((par b rfl).trans (spec u).2.1)
+      rw [(spec t).2.2,(spec u).2.2]
+      simp only [C,hb,lat 1 (Or.inl rfl),lat 2 (Or.inr rfl)]
+    | d =>
+      have hb := (spec t).2.1.symm.trans ((par b (Or.inl rfl)).trans (spec u).2.1)
+      have hc := (spec t).2.2.symm.trans ((par c (Or.inr rfl)).trans (spec u).2.2)
+      have row := lat 0 (Or.inl rfl)
+      have zz := lat 3 (Or.inr rfl)
+      have ha : av t = av u := by
+        rcases sides t with bp|bq
+        · rw [(data t).2 bp,(data u).2 (hb.symm.trans bp),row,zz]
+        · have hu := hb.symm.trans bq
+          have same : V (t 1) = V (u 1) := by simpa [C,emit,bq,hu] using hc
+          simp only [av,row,same]
+      simp only [r,row,ha,hb,hc]
+
+theorem family_realizes (e : Fin n) (h : Family s p q x y tag) : Realizes E s :=
+  ofTest E s e (family_test s p q x y tag h)
+
+def triangle (i : Fin 10) : Assignment (fun _ : Node => Fin 5) := fun node =>
+  match node with
+  | a | d => ([0,1,2,2,3,3,4,4,2,3] : List (Fin 5))[i.val]'(by exact i.isLt)
+  | b => if i.val % 2 = 1 then 1 else 0
+  | c => if i.val ≥ 8 then 1 else 0
+
+theorem triangle_realizes : Realizes E (X := fun _ => Fin 5) triangle := by
+  apply family_realizes (X := fun _ => Fin 5) triangle 0 1 0 0
+    (fun v => if v = 0 then some false else if v = 1 then some true else none) 0
+  constructor <;> (try unfold available) <;> decide +kernel
+
+end Figure32a.Columns
