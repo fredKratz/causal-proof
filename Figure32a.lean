@@ -5542,6 +5542,446 @@ theorem shared_pair (k : Nat) (h : Fin k) :
 
 end Figure32a.Refine
 
+namespace Figure32a.RowSplit
+open ProfileTest Node
+
+abbrev alphabet (L B C : Type) : Node → Type
+  | a | d => L
+  | b => B
+  | c => C
+
+def event {L B C : Type} (l : L) (y : B) (x : C) : Assignment (alphabet L B C) :=
+  fun node => match node with
+    | a | d => l
+    | b => y
+    | c => x
+
+section
+variable {U V W Z A B C L : Type}
+    (la : U → V → A) (sb : A → W → Z → B) (oc : B → V → W → C)
+    (splitA : U → A → L)
+
+-- The refined support is exactly the union of the rows assigned to each child.
+def imageRow (u : U) (v : V) (w : W) (z : Z) : Assignment (alphabet L B C) :=
+  let l := la u v
+  let y := sb l w z
+  event (splitA u l) y (oc y v w)
+
+theorem realizes {n : Nat} (s : Fin n → Assignment (alphabet L B C))
+    (decode : U → Z → B → C → A) (forget : L → A)
+    (left : ∀ u l, forget (splitA u l) = l)
+    (recovers : ∀ u v w z, let y := sb (la u v) w z;
+                            decode u z y (oc y v w) = la u v)
+    (inside : ∀ u v w z, ∃ i, imageRow la sb oc splitA u v w z = s i)
+    (cover : ∀ i, ∃ u v w z, imageRow la sb oc splitA u v w z = s i) :
+    Realizes E s := by
+  let H : Fin 4 → Type := fun l => match l.val with
+    | 0 => U
+    | 1 => V
+    | 2 => W
+    | _ => Z
+  let out : Grid H → Assignment (alphabet L B C) :=
+    fun t => imageRow la sb oc splitA (t 0) (t 1) (t 2) (t 3)
+  let f : (i : Node) → Input E H (alphabet L B C) i → alphabet L B C i := fun i =>
+    match i with
+    | a => fun x =>
+      let u := x.1 ⟨0,Or.inl rfl⟩
+      splitA u (la u (x.1 ⟨1,Or.inr rfl⟩))
+    | b => fun x => sb (forget (x.2 ⟨a,rfl⟩)) (x.1 ⟨2,Or.inl rfl⟩) (x.1 ⟨3,Or.inr rfl⟩)
+    | c => fun x => oc (x.2 ⟨b,rfl⟩) (x.1 ⟨1,Or.inl rfl⟩) (x.1 ⟨2,Or.inr rfl⟩)
+    | d => fun x =>
+      let u := x.1 ⟨0,Or.inl rfl⟩
+      splitA u (decode u (x.1 ⟨3,Or.inr rfl⟩) (x.2 ⟨b,Or.inl rfl⟩) (x.2 ⟨c,Or.inr rfl⟩))
+  refine ⟨H,out,f,?_,fun t => inside (t 0) (t 1) (t 2) (t 3),?_⟩
+  · intro t i
+    cases i with
+    | a => rfl
+    | b => exact congrArg (fun l => sb l (t 2) (t 3)) (left (t 0) (la (t 0) (t 1)))
+    | c => rfl
+    | d => exact congrArg (splitA (t 0)) (recovers (t 0) (t 1) (t 2) (t 3))
+  · intro i
+    obtain ⟨u,v,w,z,h⟩ := cover i
+    let t : Grid H := fun l => match l with
+      | 0 => u
+      | 1 => v
+      | 2 => w
+      | 3 => z
+    exact ⟨t,h⟩
+
+end
+
+open OverlapUZ
+abbrev Child := Fin 8 × Bool
+abbrev Visible := alphabet Child (Fin 8) (Fin 8)
+
+def child (u : Fin 4) (l : Fin 8) : Child := (l, decide (l = 3 ∧ u ≠ 2))
+
+-- Keep the old 14 events and add two with a new child of label 3.
+def refined (i : Fin 16) : Assignment Visible :=
+  if i.val < 14 then
+    let j : Fin 14 := ⟨i.val % 14, by omega⟩
+    event (target j a,false) (target j b) (target j c)
+  else if i.val = 14 then event (3,true) 0 0 else event (3,true) 1 1
+
+def hit (u : Fin 4) (v z : Fin 5) (i : Fin 16) : Prop :=
+  let l := label u v
+  let y := side l z
+  child u l = refined i a ∧ y = refined i b ∧ output y v = refined i c
+
+theorem exact_hit {u v z i} (h : hit u v z i) :
+    imageRow label (fun l (_ : Unit) => side l) (fun y v _ => output y v) child u v () z =
+    refined i := by
+  have ad : refined i a = refined i d := by
+    unfold refined
+    split
+    · rfl
+    · split <;> rfl
+  funext j
+  cases j with
+  | a => exact h.1
+  | b => exact h.2.1
+  | c => exact h.2.2
+  | d => exact h.1.trans ad
+
+theorem refined_realizes : Realizes E refined := by
+  apply realizes label (fun l (_ : Unit) => side l) (fun y v _ => output y v)
+    child refined decode Prod.fst (fun _ _ => rfl)
+  · intro u v _ z
+    obtain ⟨i,h⟩ := inside u v z
+    have ad : ∀ j, target j d = target j a := by decide +kernel
+    exact h.2.2.2.trans ((ad i).trans h.1.symm)
+  · have allRows : ∀ u v z, ∃ i, hit u v z i := by unfold hit; decide +kernel
+    intro u v _ z
+    obtain ⟨i,h⟩ := allRows u v z
+    exact ⟨i,exact_hit h⟩
+  · have allEvents : ∀ i, ∃ u v z, hit u v z i := by unfold hit; decide +kernel
+    intro i
+    obtain ⟨u,v,z,h⟩ := allEvents i
+    exact ⟨u,v,(),z,exact_hit h⟩
+
+theorem distinct_supports :
+    let has := Columns.available refined
+    has (3,false) 0 0 ∧ has (3,true) 0 0 ∧
+    has (3,false) 1 1 ∧ has (3,true) 1 1 ∧
+    has (3,false) 1 0 ∧ ¬ has (3,true) 1 0 := by
+  dsimp only [Columns.available]
+  decide +kernel
+
+end Figure32a.RowSplit
+
+namespace Figure32a.Prescribed
+open ProfileTest Node RowSplit
+
+inductive Menu where
+  | p | q | r | pq | pr | qr | pqr
+inductive Lab (K : Type) where
+  | zero | one | two | four | five | six | seven | kid (k : K)
+  deriving DecidableEq
+inductive Row (K : Type) where
+  | base | second | fourth | own (k : K)
+inductive Col where
+  | normal | extra | sixC | special | last
+
+open Menu Lab Row Col
+variable {K : Type} [DecidableEq K] (m : K → Menu) (r0 : K)
+
+def pairs : Menu → List (Nat × Nat)
+  | p => [(0,0)]
+  | q => [(1,0)]
+  | r => [(1,1)]
+  | pq => [(0,0),(1,0)]
+  | pr => [(0,0),(1,1)]
+  | qr => [(1,0),(1,1)]
+  | pqr => [(0,0),(1,0),(1,1)]
+
+def allowed : Lab K → List (Nat × Nat)
+  | zero => [(0,0)]
+  | one => [(1,0)]
+  | two => [(0,0),(1,0),(0,1)]
+  | four => [(0,0),(1,0)]
+  | five => [(0,1)]
+  | six => [(1,2)]
+  | seven => [(0,1),(1,3)]
+  | kid k => pairs (m k)
+
+def atA : Row K → Col → Lab K
+  | base, normal => one
+  | second, normal => two
+  | fourth, normal => four
+  | own k, normal => match m k with
+    | r | pr => one
+    | _ => kid k
+  | base, extra => zero
+  | own k, extra => match m k with
+    | q | pq => kid r0
+    | _ => kid k
+  | _, extra => kid r0
+  | _, sixC => six
+  | second, special => two
+  | second, last => seven
+  | _, _ => five
+
+def atB (l : Lab K) (_ : Unit) (z : Option (Lab K)) : Nat :=
+  let request := if z = some l then 0 else 1
+  match l with
+  | zero | five => 0
+  | one | six => 1
+  | kid k => match m k with
+    | p => 0
+    | q | r | qr => 1
+    | _ => request
+  | _ => request
+
+def atC (y : Nat) (v : Col) (_ : Unit) : Nat :=
+  match y,v with
+  | 0, special | 0, last => 1
+  | 0, _ => 0
+  | _, extra => 1
+  | _, sixC => 2
+  | _, last => 3
+  | _, _ => 0
+
+def atD (u : Row K) (z : Option (Lab K)) (y x : Nat) : Lab K :=
+  match y,x with
+  | 0,0 => match u with
+    | base => zero
+    | own k => match m k with
+      | p => kid k
+      | _ => z.getD zero
+    | _ => z.getD zero
+  | 0,_ => match u with
+    | second => if z = some seven then seven else two
+    | _ => five
+  | _,0 => atA m r0 u normal
+  | _,1 => atA m r0 u extra
+  | _,2 => six
+  | _,_ => seven
+
+def Good (u : Row K) (v : Col) (z : Option (Lab K)) :=
+  let l := atA m r0 u v
+  let y := atB m l () z
+  let x := atC y v ()
+  (y,x) ∈ allowed m l ∧ atD m r0 u z y x = l
+
+theorem good (hr : (1,1) ∈ pairs (m r0)) (u : Row K) (v : Col) (z : Option (Lab K)) :
+    Good m r0 u v z := by
+  have fallback (i : Row K) (h : atA m r0 i extra = kid r0)
+      (hz : atD m r0 i z 0 0 = z.getD zero) : Good m r0 i extra z := by
+    unfold Good
+    simp only [h]
+    cases e : m r0 <;> simp [e,pairs] at hr
+    all_goals by_cases ez : z = some (kid r0) <;>
+      simp only [atB,e,if_pos,ez,atC,allowed,pairs] <;>
+      first | (simp [atD,h]; done) | (subst z; simp_all only [Option.getD_some,List.mem_cons,List.not_mem_nil,true_or, and_self])
+  cases u with
+  | base => cases v <;> simp [Good,atA,atB,atC,atD,allowed]
+  | second =>
+    cases v
+    · by_cases e : z = some two <;> simp [Good,atA,atB,atC,atD,allowed,e]
+    · exact fallback _ rfl rfl
+    · simp [Good,atA,atB,atC,atD,allowed]
+    · by_cases e : z = some two <;> simp [Good,atA,atB,atC,atD,allowed,e]
+    · by_cases e : z = some seven <;> simp [Good,atA,atB,atC,atD,allowed,e]
+  | fourth =>
+    cases v
+    · by_cases e : z = some four <;> simp [Good,atA,atB,atC,atD,allowed,e]
+    · exact fallback _ rfl rfl
+    all_goals simp [Good,atA,atB,atC,atD,allowed]
+  | own k =>
+    cases v
+    · cases e : m k <;> by_cases ez : z = some (kid k) <;>
+        simp [Good,atA,atB,atC,atD,allowed,e,ez,pairs]
+    · cases e : m k
+      case q | pq => exact fallback _ (by simp [atA,e]) (by simp [atD,e])
+      all_goals by_cases ez : z = some (kid k) <;>
+        simp [Good,atA,atB,atC,atD,allowed,e,ez,pairs]
+    all_goals simp [Good,atA,atB,atC,atD,allowed]
+
+def Reach (l : Lab K) (yx : Nat × Nat) :=
+  ∃ u v z, atA m r0 u v = l ∧ atB m l () z = yx.1 ∧ atC yx.1 v () = yx.2
+
+theorem reaches (l : Lab K) (yx : Nat × Nat) (h : yx ∈ allowed m l) :
+    Reach m r0 l yx := by
+  cases l with
+  | zero =>
+    simp [allowed] at h
+    subst yx
+    exact ⟨base,extra,none,rfl,rfl,rfl⟩
+  | one =>
+    simp [allowed] at h
+    subst yx
+    exact ⟨base,normal,none,rfl,rfl,rfl⟩
+  | two =>
+    simp [allowed] at h
+    rcases h with rfl|rfl|rfl
+    · exact ⟨second,normal,some two,rfl,by simp [atB],rfl⟩
+    · exact ⟨second,normal,none,rfl,by simp [atB],rfl⟩
+    · exact ⟨second,special,some two,rfl,by simp [atB],rfl⟩
+  | four =>
+    simp [allowed] at h
+    rcases h with rfl|rfl
+    · exact ⟨fourth,normal,some four,rfl,by simp [atB],rfl⟩
+    · exact ⟨fourth,normal,none,rfl,by simp [atB],rfl⟩
+  | five =>
+    simp [allowed] at h
+    subst yx
+    exact ⟨base,special,none,rfl,rfl,rfl⟩
+  | six =>
+    simp [allowed] at h
+    subst yx
+    exact ⟨base,sixC,none,rfl,rfl,rfl⟩
+  | seven =>
+    simp [allowed] at h
+    rcases h with rfl|rfl
+    · exact ⟨second,last,some seven,rfl,by simp [atB],rfl⟩
+    · exact ⟨second,last,none,rfl,by simp [atB],rfl⟩
+  | kid k =>
+    have hp (ok : (0,0) ∈ pairs (m k)) : Reach m r0 (kid k) (0,0) := by
+      refine ⟨own k, if (1,1) ∈ pairs (m k) then extra else normal,some (kid k),?_⟩
+      cases e : m k <;> simp [e,pairs] at ok <;> simp [atA,atB,atC,e,pairs]
+    have hq (ok : (1,0) ∈ pairs (m k)) : Reach m r0 (kid k) (1,0) := by
+      refine ⟨own k,normal,none,?_⟩
+      cases e : m k <;> simp [e,pairs] at ok <;> simp [atA,atB,atC,e]
+    have hr (ok : (1,1) ∈ pairs (m k)) : Reach m r0 (kid k) (1,1) := by
+      refine ⟨own k,extra,none,?_⟩
+      cases e : m k <;> simp [e,pairs] at ok <;> simp [atA,atB,atC,e]
+    change yx ∈ pairs (m k) at h
+    have cases3 : yx = (0,0) ∨ yx = (1,0) ∨ yx = (1,1) := by
+      cases e : m k <;> simp [e,pairs] at h <;> grind
+    rcases cases3 with rfl|rfl|rfl
+    · exact hp h
+    · exact hq h
+    · exact hr h
+
+abbrev X (K : Type) := alphabet (Lab K) Nat Nat
+
+theorem prescribed_realizes {n : Nat} (s : Fin n → Assignment (X K))
+    (hr : (1,1) ∈ pairs (m r0))
+    (valid : ∀ i, (s i b,s i c) ∈ allowed m (s i a))
+    (complete : ∀ l y x, (y,x) ∈ allowed m l → Columns.available s l y x) :
+    Realizes E s := by
+  let t := fun i => event (s i a) (s i b) (s i c)
+  have old : Realizes E t := by
+    apply RowSplit.realizes (atA m r0) (atB m) atC (fun _ => id) t (atD m r0) id
+      (fun _ _ => rfl)
+    · intro u v w z
+      exact (good m r0 hr u v z).2
+    · intro u v w z
+      obtain ⟨i,ha,hb,hc⟩ := complete _ _ _ (good m r0 hr u v z).1
+      exact ⟨i,by simp only [t,ha,hb,hc]; rfl⟩
+    · intro i
+      obtain ⟨u,v,z,ha,hb,hc⟩ := reaches m r0 _ _ (valid i)
+      exact ⟨u,v,(),z,by simp only [imageRow,ha,hb,hc,t,id]⟩
+  obtain ⟨i,_⟩ := complete zero 0 0 (by simp [allowed])
+  apply Refine.lift_support t s i old (fun _ _ _ _ hd => hd) id (fun _ => id) id
+    (fun _ _ => rfl) (fun _ => rfl) id id (fun _ _ h => h) (fun _ _ h => h)
+    (fun _ => rfl) (fun _ => rfl)
+  intro _ j
+  exact ⟨j,rfl,rfl,rfl⟩
+
+end Figure32a.Prescribed
+
+namespace Figure32a.Five
+open ProfileTest Node RowSplit Columns
+
+-- p=0 and q=1. Each list contains the ten target ABC triples.
+abbrev Triple := Nat × Nat × Nat
+def pattern (i : Fin 5) : List Triple :=
+  match i.val with
+  | 0 => [(0,0,0),(1,1,0),(2,0,0),(2,1,0),(3,0,0),(3,0,1),(3,1,0),(4,0,0),(4,0,2),(4,1,1)]
+  | 1 => [(0,0,0),(1,1,0),(2,0,0),(2,1,0),(3,0,1),(3,0,2),(3,1,0),(4,0,0),(4,0,1),(4,1,1)]
+  | 2 => [(0,0,0),(1,1,0),(2,0,1),(2,1,0),(3,0,0),(3,0,2),(3,1,0),(4,0,0),(4,0,1),(4,1,1)]
+  | 3 => [(0,0,0),(1,1,0),(2,0,1),(2,1,0),(3,0,1),(3,0,2),(3,1,0),(4,0,0),(4,0,1),(4,1,1)]
+  | _ => [(0,0,0),(1,1,0),(2,0,0),(2,0,1),(2,1,0),(3,0,0),(3,1,1),(4,0,0),(4,0,2),(4,1,1)]
+
+-- Flat response tables in lexicographic input order, last input fastest.
+structure Table where
+  labels : List Nat
+  sides : List Nat
+  outputs : List Nat
+  decoder : List Nat
+
+def witness (i : Fin 5) : Table :=
+  match i.val with
+  | 0 =>
+    ⟨[0,1,4,4,2,4,4,3,4],
+     [0,0,0,0,1,1,1,1,1,1,1,0,0,0,1,0,0,1,1,1],
+     [0,0,1,0,2,0,1,1,0,0,1,1],
+     [0,0,4,2,4,3,3,3,3,3,3,3,4,4,4,4,4,4,1,1,2,2,3,1,4,4,4,4,4,4,0,0,0,0,0,0]⟩
+  | 1 =>
+    ⟨[0,0,3,2,2,4,1,4,4],
+     [0,0,0,0,1,1,1,1,0,1,0,0,0,1,0,0,0,0,1,1],
+     [0,0,0,0,1,2,0,0,0,1,0,1],
+     [0,0,2,2,4,4,3,3,4,4,4,4,3,3,3,3,3,3,3,3,2,2,1,1,4,4,4,4,4,4,0,0,0,0,0,0]⟩
+  | 2 =>
+    ⟨[0,1,4,4,1,4,3,3,2],
+     [0,0,0,0,1,1,1,1,0,0,0,1,0,0,1,0,1,1,0,0],
+     [0,0,0,2,1,1,1,0,0,0,1,0],
+     [0,0,4,4,3,3,4,4,4,4,2,2,3,3,3,3,3,3,1,1,1,1,3,2,4,4,4,4,4,4,0,0,0,0,0,0]⟩
+  | 3 =>
+    ⟨[0,3,4,4,2,4,4,1,4],
+     [0,0,0,0,1,1,1,1,1,0,1,1,1,0,0,0,0,1,1,1],
+     [0,0,1,2,1,0,1,1,0,0,1,1],
+     [0,0,4,4,4,4,4,3,4,2,4,3,3,3,4,3,3,3,3,4,2,2,1,1,4,4,4,4,4,4,0,0,0,0,0,0]⟩
+  | _ =>
+    ⟨[0,1,4,3,2,3,4,2,4],
+     [0,0,0,0,1,1,1,1,0,0,1,0,1,1,0,1,0,1,1,1],
+     [0,0,1,0,2,0,1,1,0,0,1,1],
+     [0,0,3,2,4,2,2,4,2,2,2,2,4,4,4,4,4,4,1,1,2,1,2,4,4,4,3,3,4,4,0,0,0,0,0,0]⟩
+
+def Table.la (t : Table) (u v : Fin 3) := t.labels.getD (3*u.val + v.val) 0
+def Table.sb (t : Table) (l : Nat) (w z : Fin 2) :=
+  t.sides.getD (4*l + 2*w.val + z.val) 0
+def Table.oc (t : Table) (y : Nat) (v : Fin 3) (w : Fin 2) :=
+  t.outputs.getD (6*y + 2*v.val + w.val) 0
+def Table.dec (t : Table) (u : Fin 3) (z : Fin 2) (y x : Nat) :=
+  t.decoder.getD (18*y + 6*x + 2*u.val + z.val) 0
+
+def Table.abc (t : Table) (u v : Fin 3) (w z : Fin 2) : Triple :=
+  let l := t.la u v
+  let y := t.sb l w z
+  (l,y,t.oc y v w)
+
+theorem safe_decode : ∀ i : Fin 5, ∀ u v w z,
+    let t := witness i
+    let x := t.abc u v w z
+    x ∈ pattern i ∧ t.dec u z x.2.1 x.2.2 = x.1 := by
+  decide +kernel
+
+theorem all_hit : ∀ i : Fin 5, ∀ x ∈ pattern i, ∃ u v w z, (witness i).abc u v w z = x := by
+  decide +kernel
+
+def visible (D : Type) : Node → Type
+  | a | b | c => Nat
+  | d => D
+
+-- No condition on D. Multiple events may have the same ABC.
+theorem five_realizes {D : Type} {n : Nat} (i : Fin 5)
+    (s : Fin n → Assignment (visible D))
+    (valid : ∀ j, (s j a,s j b,s j c) ∈ pattern i)
+    (full : ∀ l y x, (l,y,x) ∈ pattern i → available s l y x) :
+    Realizes E s := by
+  let t := witness i
+  let copy := fun j => event (s j a) (s j b) (s j c)
+  have old : Realizes E copy := by
+    apply RowSplit.realizes t.la t.sb t.oc (fun _ => id) copy t.dec id (fun _ _ => rfl)
+    · intro u v w z
+      exact (safe_decode i u v w z).2
+    · intro u v w z
+      obtain ⟨j,ha,hb,hc⟩ := full _ _ _ (safe_decode i u v w z).1
+      exact ⟨j,by simp only [copy,ha,hb,hc]; rfl⟩
+    · intro j
+      obtain ⟨u,v,w,z,h⟩ := all_hit i _ (valid j)
+      refine ⟨u,v,w,z,?_⟩
+      exact congrArg (fun x : Triple => event x.1 x.2.1 x.2.2) h
+  have first : ∀ k, (0,0,0) ∈ pattern k := by decide +kernel
+  obtain ⟨e,_⟩ := full 0 0 0 (first i)
+  apply Refine.lift_support copy s e old (fun _ _ _ _ hd => hd) id (fun _ => id) id
+    (fun _ _ => rfl) (fun _ => rfl) id id (fun _ _ h => h) (fun _ _ h => h)
+  all_goals first | exact fun _ => rfl | exact fun _ j => ⟨j,rfl,rfl,rfl⟩
+
+end Figure32a.Five
+
 namespace Figure32a.Neighborhood
 open ProfileTest Node Columns Classical
 variable {X : Node → Type} {n : Nat} (s : Fin n → Assignment X)
