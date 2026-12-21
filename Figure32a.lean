@@ -5668,3 +5668,215 @@ theorem distinct_supports :
   decide +kernel
 
 end Figure32a.RowSplit
+
+namespace Figure32a.Prescribed
+open ProfileTest Node RowSplit
+
+inductive Menu where
+  | p | q | r | pq | pr | qr | pqr
+inductive Lab (K : Type) where
+  | zero | one | two | four | five | six | seven | kid (k : K)
+  deriving DecidableEq
+inductive Row (K : Type) where
+  | base | second | fourth | own (k : K)
+inductive Col where
+  | normal | extra | sixC | special | last
+
+open Menu Lab Row Col
+variable {K : Type} [DecidableEq K] (m : K → Menu) (r0 : K)
+
+def pairs : Menu → List (Nat × Nat)
+  | p => [(0,0)]
+  | q => [(1,0)]
+  | r => [(1,1)]
+  | pq => [(0,0),(1,0)]
+  | pr => [(0,0),(1,1)]
+  | qr => [(1,0),(1,1)]
+  | pqr => [(0,0),(1,0),(1,1)]
+
+def allowed : Lab K → List (Nat × Nat)
+  | zero => [(0,0)]
+  | one => [(1,0)]
+  | two => [(0,0),(1,0),(0,1)]
+  | four => [(0,0),(1,0)]
+  | five => [(0,1)]
+  | six => [(1,2)]
+  | seven => [(0,1),(1,3)]
+  | kid k => pairs (m k)
+
+def atA : Row K → Col → Lab K
+  | base, normal => one
+  | second, normal => two
+  | fourth, normal => four
+  | own k, normal => match m k with
+    | r | pr => one
+    | _ => kid k
+  | base, extra => zero
+  | own k, extra => match m k with
+    | q | pq => kid r0
+    | _ => kid k
+  | _, extra => kid r0
+  | _, sixC => six
+  | second, special => two
+  | second, last => seven
+  | _, _ => five
+
+def atB (l : Lab K) (_ : Unit) (z : Option (Lab K)) : Nat :=
+  let request := if z = some l then 0 else 1
+  match l with
+  | zero | five => 0
+  | one | six => 1
+  | kid k => match m k with
+    | p => 0
+    | q | r | qr => 1
+    | _ => request
+  | _ => request
+
+def atC (y : Nat) (v : Col) (_ : Unit) : Nat :=
+  match y,v with
+  | 0, special | 0, last => 1
+  | 0, _ => 0
+  | _, extra => 1
+  | _, sixC => 2
+  | _, last => 3
+  | _, _ => 0
+
+def atD (u : Row K) (z : Option (Lab K)) (y x : Nat) : Lab K :=
+  match y,x with
+  | 0,0 => match u with
+    | base => zero
+    | own k => match m k with
+      | p => kid k
+      | _ => z.getD zero
+    | _ => z.getD zero
+  | 0,_ => match u with
+    | second => if z = some seven then seven else two
+    | _ => five
+  | _,0 => atA m r0 u normal
+  | _,1 => atA m r0 u extra
+  | _,2 => six
+  | _,_ => seven
+
+def Good (u : Row K) (v : Col) (z : Option (Lab K)) :=
+  let l := atA m r0 u v
+  let y := atB m l () z
+  let x := atC y v ()
+  (y,x) ∈ allowed m l ∧ atD m r0 u z y x = l
+
+theorem good (hr : (1,1) ∈ pairs (m r0)) (u : Row K) (v : Col) (z : Option (Lab K)) :
+    Good m r0 u v z := by
+  have fallback (i : Row K) (h : atA m r0 i extra = kid r0)
+      (hz : atD m r0 i z 0 0 = z.getD zero) : Good m r0 i extra z := by
+    unfold Good
+    simp only [h]
+    cases e : m r0 <;> simp [e,pairs] at hr
+    all_goals by_cases ez : z = some (kid r0) <;>
+      simp only [atB,e,if_pos,ez,atC,allowed,pairs] <;>
+      first | (simp [atD,h]; done) | (subst z; simp_all only [Option.getD_some,List.mem_cons,List.not_mem_nil,true_or, and_self])
+  cases u with
+  | base => cases v <;> simp [Good,atA,atB,atC,atD,allowed]
+  | second =>
+    cases v
+    · by_cases e : z = some two <;> simp [Good,atA,atB,atC,atD,allowed,e]
+    · exact fallback _ rfl rfl
+    · simp [Good,atA,atB,atC,atD,allowed]
+    · by_cases e : z = some two <;> simp [Good,atA,atB,atC,atD,allowed,e]
+    · by_cases e : z = some seven <;> simp [Good,atA,atB,atC,atD,allowed,e]
+  | fourth =>
+    cases v
+    · by_cases e : z = some four <;> simp [Good,atA,atB,atC,atD,allowed,e]
+    · exact fallback _ rfl rfl
+    all_goals simp [Good,atA,atB,atC,atD,allowed]
+  | own k =>
+    cases v
+    · cases e : m k <;> by_cases ez : z = some (kid k) <;>
+        simp [Good,atA,atB,atC,atD,allowed,e,ez,pairs]
+    · cases e : m k
+      case q | pq => exact fallback _ (by simp [atA,e]) (by simp [atD,e])
+      all_goals by_cases ez : z = some (kid k) <;>
+        simp [Good,atA,atB,atC,atD,allowed,e,ez,pairs]
+    all_goals simp [Good,atA,atB,atC,atD,allowed]
+
+def Reach (l : Lab K) (yx : Nat × Nat) :=
+  ∃ u v z, atA m r0 u v = l ∧ atB m l () z = yx.1 ∧ atC yx.1 v () = yx.2
+
+theorem reaches (l : Lab K) (yx : Nat × Nat) (h : yx ∈ allowed m l) :
+    Reach m r0 l yx := by
+  cases l with
+  | zero =>
+    simp [allowed] at h
+    subst yx
+    exact ⟨base,extra,none,rfl,rfl,rfl⟩
+  | one =>
+    simp [allowed] at h
+    subst yx
+    exact ⟨base,normal,none,rfl,rfl,rfl⟩
+  | two =>
+    simp [allowed] at h
+    rcases h with rfl|rfl|rfl
+    · exact ⟨second,normal,some two,rfl,by simp [atB],rfl⟩
+    · exact ⟨second,normal,none,rfl,by simp [atB],rfl⟩
+    · exact ⟨second,special,some two,rfl,by simp [atB],rfl⟩
+  | four =>
+    simp [allowed] at h
+    rcases h with rfl|rfl
+    · exact ⟨fourth,normal,some four,rfl,by simp [atB],rfl⟩
+    · exact ⟨fourth,normal,none,rfl,by simp [atB],rfl⟩
+  | five =>
+    simp [allowed] at h
+    subst yx
+    exact ⟨base,special,none,rfl,rfl,rfl⟩
+  | six =>
+    simp [allowed] at h
+    subst yx
+    exact ⟨base,sixC,none,rfl,rfl,rfl⟩
+  | seven =>
+    simp [allowed] at h
+    rcases h with rfl|rfl
+    · exact ⟨second,last,some seven,rfl,by simp [atB],rfl⟩
+    · exact ⟨second,last,none,rfl,by simp [atB],rfl⟩
+  | kid k =>
+    have hp (ok : (0,0) ∈ pairs (m k)) : Reach m r0 (kid k) (0,0) := by
+      refine ⟨own k, if (1,1) ∈ pairs (m k) then extra else normal,some (kid k),?_⟩
+      cases e : m k <;> simp [e,pairs] at ok <;> simp [atA,atB,atC,e,pairs]
+    have hq (ok : (1,0) ∈ pairs (m k)) : Reach m r0 (kid k) (1,0) := by
+      refine ⟨own k,normal,none,?_⟩
+      cases e : m k <;> simp [e,pairs] at ok <;> simp [atA,atB,atC,e]
+    have hr (ok : (1,1) ∈ pairs (m k)) : Reach m r0 (kid k) (1,1) := by
+      refine ⟨own k,extra,none,?_⟩
+      cases e : m k <;> simp [e,pairs] at ok <;> simp [atA,atB,atC,e]
+    change yx ∈ pairs (m k) at h
+    have cases3 : yx = (0,0) ∨ yx = (1,0) ∨ yx = (1,1) := by
+      cases e : m k <;> simp [e,pairs] at h <;> grind
+    rcases cases3 with rfl|rfl|rfl
+    · exact hp h
+    · exact hq h
+    · exact hr h
+
+abbrev X (K : Type) := alphabet (Lab K) Nat Nat
+
+theorem prescribed_realizes {n : Nat} (s : Fin n → Assignment (X K))
+    (hr : (1,1) ∈ pairs (m r0))
+    (valid : ∀ i, (s i b,s i c) ∈ allowed m (s i a))
+    (complete : ∀ l y x, (y,x) ∈ allowed m l → Columns.available s l y x) :
+    Realizes E s := by
+  let t := fun i => event (s i a) (s i b) (s i c)
+  have old : Realizes E t := by
+    apply RowSplit.realizes (atA m r0) (atB m) atC (fun _ => id) t (atD m r0) id
+      (fun _ _ => rfl)
+    · intro u v w z
+      exact (good m r0 hr u v z).2
+    · intro u v w z
+      obtain ⟨i,ha,hb,hc⟩ := complete _ _ _ (good m r0 hr u v z).1
+      exact ⟨i,by simp only [t,ha,hb,hc]; rfl⟩
+    · intro i
+      obtain ⟨u,v,z,ha,hb,hc⟩ := reaches m r0 _ _ (valid i)
+      exact ⟨u,v,(),z,by simp only [imageRow,ha,hb,hc,t,id]⟩
+  obtain ⟨i,_⟩ := complete zero 0 0 (by simp [allowed])
+  apply Refine.lift_support t s i old (fun _ _ _ _ hd => hd) id (fun _ => id) id
+    (fun _ _ => rfl) (fun _ => rfl) id id (fun _ _ h => h) (fun _ _ h => h)
+    (fun _ => rfl) (fun _ => rfl)
+  intro _ j
+  exact ⟨j,rfl,rfl,rfl⟩
+
+end Figure32a.Prescribed
