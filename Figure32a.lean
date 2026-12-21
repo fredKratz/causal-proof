@@ -5317,3 +5317,117 @@ theorem attach (part : X a → Bool) (base extra : Fin n)
     exact ⟨j,by rw [fj]; exact aj,by rw [fj]; exact bj⟩
 
 end Figure32a.Paste
+
+namespace Figure32a.OverlapUZ
+open ProfileTest Node Classical
+abbrev Labels8 := fun _ : Node => Fin 8
+
+-- The same fourteen rows as Routed.disjoint except (7,0,0,7) becomes (7,0,1,7).
+def target (i : Fin 14) : Assignment Labels8 := fun j =>
+  match j with
+  | c => if i = 12 then 1 else Routed.disjoint i c
+  | j => Routed.disjoint i j
+
+def row (u : Fin 4) : Fin 8 := if u = 0 then 1 else ⟨u.val + 1, by omega⟩
+
+def label (u : Fin 4) (v : Fin 5) : Fin 8 :=
+  match v.val with
+  | 0 => row u
+  | 1 => if u = 0 then 0 else 3
+  | 2 => 6
+  | 3 => if u = 1 then 2 else 5
+  | _ => if u = 1 then 7 else 5
+
+def request (z : Fin 5) : Fin 8 :=
+  if z = 4 then 7 else ⟨z.val + 1, by omega⟩
+
+def side (l : Fin 8) (z : Fin 5) : Fin 8 :=
+  if l = 0 ∨ l = 5 then 0 else if l = 1 ∨ l = 6 then 1 else
+  if l = request z then 0 else 1
+
+def output (b' : Fin 8) (v : Fin 5) : Fin 8 :=
+  if b' = 0 then (if v.val ≥ 3 then 1 else 0) else
+  match v.val with
+  | 1 => 1
+  | 2 => 2
+  | 4 => 3
+  | _ => 0
+
+-- D has no access to A or V.
+def decode (u : Fin 4) (z : Fin 5) (b' c' : Fin 8) : Fin 8 :=
+  if b' = 0 then
+    if c' = 0 then (if u = 0 then 0 else request z)
+    else if u = 1 then (if z = 4 then 7 else 2) else 5
+  else match c'.val with
+    | 0 => row u
+    | 1 => 3
+    | 2 => 6
+    | _ => 7
+
+def run (u : Fin 4) (v z : Fin 5) : Assignment Labels8 :=
+  let l := label u v
+  let b' := side l z
+  let c' := output b' v
+  fun j => match j with
+    | a => l
+    | b => b'
+    | c => c'
+    | d => decode u z b' c'
+
+def matchesRow (u : Fin 4) (v z : Fin 5) (i : Fin 14) : Prop :=
+  run u v z a = target i a ∧ run u v z b = target i b ∧
+  run u v z c = target i c ∧ run u v z d = target i d
+
+theorem inside : ∀ u v z, ∃ i, matchesRow u v z i := by
+  unfold matchesRow
+  decide +kernel
+
+theorem covers : ∀ i, ∃ u v z, matchesRow u v z i := by
+  unfold matchesRow
+  decide +kernel
+
+theorem equal_row {u v z i} (h : matchesRow u v z i) : run u v z = target i := by
+  funext j
+  cases j
+  · exact h.1
+  · exact h.2.1
+  · exact h.2.2.1
+  · exact h.2.2.2
+
+-- Use a singleton W. The response functions read only their E inputs.
+theorem overlap_realizes : Realizes E target := by
+  let H : Fin 4 → Type := fun l => match l.val with
+    | 0 => Fin 4
+    | 2 => Fin 1
+    | _ => Fin 5
+  let out : Grid H → Assignment Labels8 := fun t => run (t 0) (t 1) (t 3)
+  let f : (i : Node) → Input E H Labels8 i → Labels8 i := fun i =>
+    match i with
+    | a => fun x => label (x.1 ⟨0,Or.inl rfl⟩) (x.1 ⟨1,Or.inr rfl⟩)
+    | b => fun x => side (x.2 ⟨a,rfl⟩) (x.1 ⟨3,Or.inr rfl⟩)
+    | c => fun x => output (x.2 ⟨b,rfl⟩) (x.1 ⟨1,Or.inl rfl⟩)
+    | d => fun x => decode (x.1 ⟨0,Or.inl rfl⟩) (x.1 ⟨3,Or.inr rfl⟩)
+        (x.2 ⟨b,Or.inl rfl⟩) (x.2 ⟨c,Or.inr rfl⟩)
+  refine ⟨H,out,f,?_,?_,?_⟩
+  · intro t i
+    cases i <;> rfl
+  · intro t
+    obtain ⟨i,h⟩ := inside (t 0) (t 1) (t 3)
+    exact ⟨i,equal_row h⟩
+  · intro i
+    obtain ⟨u,v,z,h⟩ := covers i
+    let t : Grid H := fun l => match l with
+      | 0 => u
+      | 1 => v
+      | 2 => (0 : Fin 1)
+      | 3 => z
+    exact ⟨t,equal_row h⟩
+
+-- With BC and U fixed, Z distinguishes D=2 from D=7.
+-- At fixed Z, changing U changes D from 2 to 5. V is hidden from D.
+theorem collision :
+    matchesRow 1 3 1 8 ∧ matchesRow 1 4 4 12 ∧ matchesRow 0 3 1 10 := by
+  unfold matchesRow
+  decide +kernel
+
+end Figure32a.OverlapUZ
