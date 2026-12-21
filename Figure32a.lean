@@ -5191,3 +5191,129 @@ theorem no_common :
   decide +kernel
 
 end Figure32a.Routed
+
+namespace Figure32a.Paste
+open ProfileTest Node Classical
+variable {X : Node → Type} {n : Nat} {K : Type} (s : Fin n → Assignment X)
+
+-- Source V selects a block. Different blocks may share A when B agrees,
+-- and may share BC when D agrees. There is no binary alphabet assumption.
+theorem paste_test (key : Fin n → K) (proj : K → Fin n → Fin n)
+    (fix : ∀ i, proj (key i) i = i)
+    (inside : ∀ k i, key (proj k i) = k)
+    (ab : ∀ i j, key i ≠ key j → s i a = s j a → s i b = s j b)
+    (bcd : ∀ i j, key i ≠ key j → s i b = s j b → s i c = s j c → s i d = s j d)
+    (blocks : ∀ k, Test E (fun i => s (proj k i))) : Test E s := by
+  let R := fun k => choose (blocks k)
+  let k := fun t : Fin 4 → Fin n => key (t 1)
+  let r := fun t => proj (k t) (R (k t) t)
+  have kr (t) : key (r t) = k t := inside _ _
+  refine ⟨r,?_,?_⟩
+  · intro i
+    exact (choose_spec (blocks (key i))).1 i |>.trans (congrArg s (fix i))
+  · intro j t u lat par
+    by_cases eq : k t = k u
+    · have rt : r t = proj (k u) (R (k u) t) := by simp only [r,eq]
+      rw [rt] at par ⊢
+      exact (choose_spec (blocks (k u))).2 j t u lat par
+    · have diff : key (r t) ≠ key (r u) := by rw [kr,kr]; exact eq
+      cases j with
+      | a => exact False.elim (eq (congrArg key (lat 1 (Or.inr rfl))))
+      | b => exact ab _ _ diff (par a rfl)
+      | c => exact False.elim (eq (congrArg key (lat 1 (Or.inl rfl))))
+      | d => exact bcd _ _ diff (par b (Or.inl rfl)) (par c (Or.inr rfl))
+
+-- Move label 7's p output from 0 to 4. Its q output remains 3.
+def separated (i : Fin 14) : Assignment (fun _ : Node => Fin 8) := fun j =>
+  match j with
+  | c => if i = 12 then 4 else Routed.disjoint i c
+  | j => Routed.disjoint i j
+
+def group (i : Fin 14) : Bool := decide (i.val ≥ 12)
+def project (k : Bool) (i : Fin 14) : Fin 14 :=
+  if group i = k then i else if k then 12 else 0
+
+theorem separated_realizes : Realizes E (X := fun _ => Fin 8) separated := by
+  apply ofTest E _ 0
+  apply paste_test _ group project
+  · decide +kernel
+  · decide +kernel
+  · decide +kernel
+  · decide +kernel
+  intro k
+  cases k
+  · apply Routed.family_test (X := fun _ => Fin 8) _ 0 1 0 0
+      (fun v => if v = 0 ∨ v = 5 then some false else if v = 1 ∨ v = 6 then some true else none)
+    constructor <;> (try unfold Columns.available) <;> decide +kernel
+  · apply toTest
+    apply ProfileTest.commonB_realize (X := fun _ => Fin 8) _ 0 0
+    intro i
+    exact ⟨12,by revert i; decide +kernel,rfl⟩
+
+-- No choice of reference outputs or tags rescues the old hypotheses.
+theorem outside_routed (x y : Fin 8) (tag : Fin 8 → Option Bool) :
+    ¬ Routed.Family (X := fun _ => Fin 8) separated 0 1 x y tag := by
+  intro h
+  have free : tag 7 = none := by
+    cases e : tag 7 with
+    | none => rfl
+    | some v =>
+      cases v with
+      | false => exact False.elim ((by decide +kernel : separated 13 b ≠ 0) (h.left 13 e))
+      | true => exact False.elim ((by decide +kernel : separated 12 b ≠ 1) (h.right 12 e))
+  have only7 : ∀ i, separated i c = 4 ∨ separated i c = 3 → separated i a = 7 := by
+    decide +kernel
+  obtain ⟨l,hl,i,ai,_,ci⟩ := h.lrep
+  obtain ⟨r,hr,j,aj,_,cj⟩ := h.rrep
+  have nx : x ≠ 4 := by
+    intro ex
+    rw [← ai,only7 i (Or.inl (ci.trans ex)),free] at hl
+    contradiction
+  have ny : separated 13 c ≠ y := by
+    intro ey
+    rw [← aj,only7 j (Or.inr (cj.trans ey.symm)),free] at hr
+    contradiction
+  have on7 : ∀ k, separated k a = 7 → separated k b = 0 → separated k c = 4 := by
+    decide +kernel
+  obtain ⟨k,ak,bk,ck⟩ := h.bridge 13 free rfl ny
+  exact nx (ck.symm.trans (on7 k ak bk))
+
+end Figure32a.Paste
+
+namespace Figure32a.Paste
+open ProfileTest Node
+variable {X : Node → Type} {n : Nat} (s : Fin n → Assignment X)
+
+-- Attach any number of flexible labels as a single block. No restrictions
+-- on C within that block, even when different labels share BC and disagree on D.
+theorem attach (part : X a → Bool) (base extra : Fin n)
+    (hb : part (s base a) = false) (he : part (s extra a) = true)
+    (q : X b) (partner : ∀ i, part (s i a) = true → ∃ j, s j a = s i a ∧ s j b = q)
+    (boundary : ∀ i j, part (s i a) ≠ part (s j a) →
+      s i b = s j b → s i c = s j c → s i d = s j d)
+    (core : Realizes E (fun i => s (if part (s i a) then base else i))) :
+    Realizes E s := by
+  let key := fun i => part (s i a)
+  let proj := fun k i => if k = true then (if key i then i else extra)
+    else (if key i then base else i)
+  have fix (i) : proj (key i) i = i := by cases e : key i <;> simp [proj,e]
+  have inside (k i) : key (proj k i) = k := by
+    have eb : key base = false := hb
+    have ee : key extra = true := he
+    cases k <;> cases e : key i <;> simp [proj,e,eb,ee]
+  apply ofTest E _ base
+  apply paste_test _ key proj fix inside (fun _ _ ne eq => False.elim (ne (congrArg part eq))) boundary
+  intro k
+  cases k with
+  | false => exact toTest E _ core
+  | true =>
+    apply toTest
+    apply commonB_realize _ extra q
+    intro i
+    obtain ⟨j,aj,bj⟩ := partner (proj true i) (inside true i)
+    have ej : key j = true := (congrArg part aj).trans (inside true i)
+    have fj := fix j
+    rw [ej] at fj
+    exact ⟨j,by rw [fj]; exact aj,by rw [fj]; exact bj⟩
+
+end Figure32a.Paste
