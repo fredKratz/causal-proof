@@ -5541,3 +5541,130 @@ theorem shared_pair (k : Nat) (h : Fin k) :
   exact ⟨rfl,rfl,rfl,rfl⟩
 
 end Figure32a.Refine
+
+namespace Figure32a.RowSplit
+open ProfileTest Node
+
+abbrev alphabet (L B C : Type) : Node → Type
+  | a | d => L
+  | b => B
+  | c => C
+
+def event {L B C : Type} (l : L) (y : B) (x : C) : Assignment (alphabet L B C) :=
+  fun node => match node with
+    | a | d => l
+    | b => y
+    | c => x
+
+section
+variable {U V W Z A B C L : Type}
+    (la : U → V → A) (sb : A → W → Z → B) (oc : B → V → W → C)
+    (splitA : U → A → L)
+
+-- The refined support is exactly the union of the rows assigned to each child.
+def imageRow (u : U) (v : V) (w : W) (z : Z) : Assignment (alphabet L B C) :=
+  let l := la u v
+  let y := sb l w z
+  event (splitA u l) y (oc y v w)
+
+theorem realizes {n : Nat} (s : Fin n → Assignment (alphabet L B C))
+    (decode : U → Z → B → C → A) (forget : L → A)
+    (left : ∀ u l, forget (splitA u l) = l)
+    (recovers : ∀ u v w z, let y := sb (la u v) w z;
+                            decode u z y (oc y v w) = la u v)
+    (inside : ∀ u v w z, ∃ i, imageRow la sb oc splitA u v w z = s i)
+    (cover : ∀ i, ∃ u v w z, imageRow la sb oc splitA u v w z = s i) :
+    Realizes E s := by
+  let H : Fin 4 → Type := fun l => match l.val with
+    | 0 => U
+    | 1 => V
+    | 2 => W
+    | _ => Z
+  let out : Grid H → Assignment (alphabet L B C) :=
+    fun t => imageRow la sb oc splitA (t 0) (t 1) (t 2) (t 3)
+  let f : (i : Node) → Input E H (alphabet L B C) i → alphabet L B C i := fun i =>
+    match i with
+    | a => fun x =>
+      let u := x.1 ⟨0,Or.inl rfl⟩
+      splitA u (la u (x.1 ⟨1,Or.inr rfl⟩))
+    | b => fun x => sb (forget (x.2 ⟨a,rfl⟩)) (x.1 ⟨2,Or.inl rfl⟩) (x.1 ⟨3,Or.inr rfl⟩)
+    | c => fun x => oc (x.2 ⟨b,rfl⟩) (x.1 ⟨1,Or.inl rfl⟩) (x.1 ⟨2,Or.inr rfl⟩)
+    | d => fun x =>
+      let u := x.1 ⟨0,Or.inl rfl⟩
+      splitA u (decode u (x.1 ⟨3,Or.inr rfl⟩) (x.2 ⟨b,Or.inl rfl⟩) (x.2 ⟨c,Or.inr rfl⟩))
+  refine ⟨H,out,f,?_,fun t => inside (t 0) (t 1) (t 2) (t 3),?_⟩
+  · intro t i
+    cases i with
+    | a => rfl
+    | b => exact congrArg (fun l => sb l (t 2) (t 3)) (left (t 0) (la (t 0) (t 1)))
+    | c => rfl
+    | d => exact congrArg (splitA (t 0)) (recovers (t 0) (t 1) (t 2) (t 3))
+  · intro i
+    obtain ⟨u,v,w,z,h⟩ := cover i
+    let t : Grid H := fun l => match l with
+      | 0 => u
+      | 1 => v
+      | 2 => w
+      | 3 => z
+    exact ⟨t,h⟩
+
+end
+
+open OverlapUZ
+abbrev Child := Fin 8 × Bool
+abbrev Visible := alphabet Child (Fin 8) (Fin 8)
+
+def child (u : Fin 4) (l : Fin 8) : Child := (l, decide (l = 3 ∧ u ≠ 2))
+
+-- Keep the old 14 events and add two with a new child of label 3.
+def refined (i : Fin 16) : Assignment Visible :=
+  if i.val < 14 then
+    let j : Fin 14 := ⟨i.val % 14, by omega⟩
+    event (target j a,false) (target j b) (target j c)
+  else if i.val = 14 then event (3,true) 0 0 else event (3,true) 1 1
+
+def hit (u : Fin 4) (v z : Fin 5) (i : Fin 16) : Prop :=
+  let l := label u v
+  let y := side l z
+  child u l = refined i a ∧ y = refined i b ∧ output y v = refined i c
+
+theorem exact_hit {u v z i} (h : hit u v z i) :
+    imageRow label (fun l (_ : Unit) => side l) (fun y v _ => output y v) child u v () z =
+    refined i := by
+  have ad : refined i a = refined i d := by
+    unfold refined
+    split
+    · rfl
+    · split <;> rfl
+  funext j
+  cases j with
+  | a => exact h.1
+  | b => exact h.2.1
+  | c => exact h.2.2
+  | d => exact h.1.trans ad
+
+theorem refined_realizes : Realizes E refined := by
+  apply realizes label (fun l (_ : Unit) => side l) (fun y v _ => output y v)
+    child refined decode Prod.fst (fun _ _ => rfl)
+  · intro u v _ z
+    obtain ⟨i,h⟩ := inside u v z
+    have ad : ∀ j, target j d = target j a := by decide +kernel
+    exact h.2.2.2.trans ((ad i).trans h.1.symm)
+  · have allRows : ∀ u v z, ∃ i, hit u v z i := by unfold hit; decide +kernel
+    intro u v _ z
+    obtain ⟨i,h⟩ := allRows u v z
+    exact ⟨i,exact_hit h⟩
+  · have allEvents : ∀ i, ∃ u v z, hit u v z i := by unfold hit; decide +kernel
+    intro i
+    obtain ⟨u,v,z,h⟩ := allEvents i
+    exact ⟨u,v,(),z,exact_hit h⟩
+
+theorem distinct_supports :
+    let has := Columns.available refined
+    has (3,false) 0 0 ∧ has (3,true) 0 0 ∧
+    has (3,false) 1 1 ∧ has (3,true) 1 1 ∧
+    has (3,false) 1 0 ∧ ¬ has (3,true) 1 0 := by
+  dsimp only [Columns.available]
+  decide +kernel
+
+end Figure32a.RowSplit
