@@ -5740,3 +5740,151 @@ theorem two_neighborhoods (e : Fin n) (p q : X b) (diff : p ≠ q)
   exact two i (core_flex s i fi)
 
 end Figure32a.Neighborhood
+
+namespace Figure32a.BinarySides
+open ProfileTest Node Mixed Request Columns Classical
+variable {X : Node → Type} {n : Nat} (s : Fin n → Assignment X) (p q : X b)
+
+def Small (y : X b) := ∃ x z, ∀ i, s i b = y → s i c = x ∨ s i c = z
+
+def Blocked (v : X c) :=
+  (∃ i, s i b = p ∧ s i c = v) ∧
+  ∀ k, s k b = p → s k c = v → ¬ safe s q k
+
+theorem obstruction (diff : p ≠ q) (bin : ∀ i, s i b = p ∨ s i b = q)
+    (start : ∃ i, s i b = p ∧ forced s i p) (no : ¬ Cover s p q) :
+    ∃ v, Blocked s p q v := by
+  apply Classical.byContradiction
+  intro none
+  apply no
+  refine ⟨diff,bin,start,?_⟩
+  intro i hi
+  apply Classical.byContradiction
+  intro miss
+  exact none ⟨s i c,⟨i,hi,rfl⟩,fun k hk ck ok => miss ⟨k,hk,ck,ok⟩⟩
+
+theorem unanchored {v : X c} (diff : p ≠ q) (bad : Blocked s p q v) :
+    ¬ anchor s p v := by
+  rintro ⟨i,fi,bi,ci⟩
+  exact bad.2 i bi ci (fun j aj bj _ => diff ((fi j aj).symm.trans bj))
+
+theorem separated {x v : X c} (diff : p ≠ q) (few : Small s p)
+    (ax : anchor s p x) (bad : Blocked s p q v) :
+    v ≠ x ∧ (∀ i, s i b = p → s i c ≠ x → s i c = v) ∧
+    (∀ z, anchor s p z → z = x) := by
+  have nv := unanchored s p q diff bad
+  have ne : v ≠ x := fun h => nv (h.symm ▸ ax)
+  obtain ⟨l,r,lr⟩ := few
+  obtain ⟨i,bi,ci⟩ := bad.1
+  obtain ⟨j,_,bj,cj⟩ := ax
+  have iv := lr i bi
+  have jx := lr j bj
+  have side (k) (bk : s k b = p) (nk : s k c ≠ x) : s k c = v := by
+    have := lr k bk
+    grind
+  refine ⟨ne,side,?_⟩
+  intro z az
+  obtain ⟨k,fk,bk,ck⟩ := az
+  apply Classical.byContradiction
+  intro nz
+  have eq : z = v := ck.symm.trans (side k bk (by rw [ck]; exact nz))
+  exact nv ⟨k,fk,bk,ck.trans eq⟩
+
+theorem cross {x y v : X c} (bad : Blocked s p q v)
+    (side : ∀ i, s i b = p → s i c ≠ x → s i c = v)
+    (unique : ∀ z, anchor s q z → z = y) (i : Fin n)
+    (bi : s i b = p) (ne : s i c ≠ x) : available s (s i a) q y := by
+  apply Classical.byContradiction
+  intro miss
+  apply bad.2 i bi (side i bi ne)
+  intro j aj bj ajc
+  exact miss ⟨j,aj,bj,unique _ ajc⟩
+
+theorem binary_sides (e : Fin n) (diff : p ≠ q) (bin : ∀ i, s i b = p ∨ s i b = q)
+    (sp : Small s p) (sq : Small s q) : Realizes E s := by
+  have common (l r : X b) (lr : ∀ i, s i b = l ∨ s i b = r)
+      (no : ¬ ∃ i, s i b = l ∧ forced s i l) : Realizes E s := by
+    apply commonB_realize s e r
+    intro i
+    apply Classical.byContradiction
+    intro miss
+    have f : forced s i l := fun j h => (lr j).resolve_right (fun b' => miss ⟨j,h,b'⟩)
+    exact no ⟨i,f i rfl,f⟩
+  have rev := fun i => (bin i).symm
+  by_cases hp : ∃ i, s i b = p ∧ forced s i p
+  case neg => exact common p q bin hp
+  by_cases hq : ∃ i, s i b = q ∧ forced s i q
+  case neg => exact common q p rev hq
+  by_cases cp : Cover s p q
+  · exact request_realizes s p q e cp
+  by_cases cq : Cover s q p
+  · exact request_realizes s q p e cq
+  obtain ⟨v,pbad⟩ := obstruction s p q diff bin hp cp
+  obtain ⟨w,qbad⟩ := obstruction s q p diff.symm rev hq cq
+  obtain ⟨l,bl,fl⟩ := hp
+  obtain ⟨r,br,fr⟩ := hq
+  obtain ⟨_,ps,pu⟩ := separated s p q diff sp ⟨l,fl,bl,rfl⟩ pbad
+  obtain ⟨wn,qs,qu⟩ := separated s q p diff.symm sq ⟨r,fr,br,rfl⟩ qbad
+  let tag := fun a' : X a =>
+    if ∀ i, s i a = a' → s i b = p then some false
+    else if ∀ i, s i a = a' → s i b = q then some true else none
+  have tl : tag (s l a) = some false := if_pos fl
+  have tr : tag (s r a) = some true := by
+    have nf : ¬ forced s r p := fun h => diff ((h r rfl).symm.trans br)
+    unfold tag
+    unfold forced at nf fr
+    rw [if_neg nf,if_pos fr]
+  apply Routed.family_realizes s p q (s l c) (s r c) tag e
+  refine ⟨diff,bin,?_,?_,⟨_,tl,l,rfl,bl,rfl⟩,⟨_,tr,r,rfl,br,rfl⟩,?_,?_,?_⟩
+  · intro i hi
+    unfold tag at hi
+    split at hi
+    next h => exact h i rfl
+    · split at hi <;> contradiction
+  · intro i hi
+    unfold tag at hi
+    split at hi
+    · contradiction
+    · split at hi
+      next h => exact h i rfl
+      · contradiction
+  · intro i ti
+    by_cases need : s i b = p ∧ s i c ≠ s l c
+    · exact ⟨_,cross s p q pbad ps qu i need.1 need.2,fun _ _ => rfl⟩
+    have ex : has s i q := by
+      apply Classical.byContradiction
+      intro miss
+      have fi : forced s i p := fun j h => (bin j).resolve_right (fun eq => miss ⟨j,h,eq⟩)
+      exact absurd ti (by unfold forced at fi; unfold tag; rw [if_pos fi]; decide)
+    obtain ⟨j,aj,bj⟩ := ex
+    exact ⟨_,⟨j,aj,bj,rfl⟩,fun bp ne => False.elim (need ⟨bp,ne⟩)⟩
+  · intro i _ bi ne
+    exact cross s q p qbad qs pu i bi ne
+  · obtain ⟨i,bi,ci⟩ := qbad.1
+    exact ⟨i,bi,fun h => wn (ci.symm.trans h)⟩
+
+end Figure32a.BinarySides
+
+namespace Figure32a.BinarySides
+open ProfileTest Node Neighborhood
+variable {X : Node → Type} {n : Nat} (s : Fin n → Assignment X)
+
+-- Count distinct sets of A neighbors, even when C has many names.
+def TwoColumns (y : X b) :=
+  ∃ L R : X a → Prop, ∀ i, s i b = y → column s y (s i c) = L ∨ column s y (s i c) = R
+
+theorem small_core (y : X b) (h : TwoColumns s y) : Small (core s) y := by
+  obtain ⟨L,R,h⟩ := h
+  refine ⟨L,R,?_⟩
+  intro i hi
+  change s i b = y at hi
+  subst y
+  exact h i rfl
+
+theorem binary_two_columns (e : Fin n) (p q : X b) (diff : p ≠ q)
+    (bin : ∀ i, s i b = p ∨ s i b = q)
+    (sp : TwoColumns s p) (sq : TwoColumns s q) : Realizes E s :=
+  neighborhood_lift s e
+    (binary_sides (core s) p q e diff bin (small_core s p sp) (small_core s q sq))
+
+end Figure32a.BinarySides
