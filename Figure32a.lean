@@ -6328,3 +6328,208 @@ theorem binary_two_columns (e : Fin n) (p q : X b) (diff : p ≠ q)
     (binary_sides (core s) p q e diff bin (small_core s p sp) (small_core s q sq))
 
 end Figure32a.BinarySides
+
+namespace Figure32a.Def5Bridge
+open Lean.Grind Both Paper Transfer Alphabets ProfileTest Node Classical
+
+variable {K : Type} [Field K] [LE K] [LT K] [Std.IsLinearOrder K]
+  [Std.LawfulOrderLT K] [OrderedRing K]
+
+-- Panel (a) as a profile shape. Sources AD, AC, BC are indices 0, 1, 2.
+def A32 : Shape Node (Fin 3) := ⟨arrows, fun i l => match i with
+  | a => l = 0 ∨ l = 1
+  | b => l = 2
+  | c => l = 1 ∨ l = 2
+  | d => l = 0⟩
+
+variable {X : Node → Type}
+
+def tuple (x : Assignment X) : X a × X b × X c × X d := (x a, x b, x c, x d)
+
+def untuple (x : X a × X b × X c × X d) : Assignment X := fun i => match i with
+  | a => x.1
+  | b => x.2.1
+  | c => x.2.2.1
+  | d => x.2.2.2
+
+theorem untuple_tuple (x : Assignment X) : untuple (tuple x) = x := by
+  funext i
+  cases i <;> rfl
+
+-- Every nonempty list carries a source with strictly positive weights.
+theorem positive_source {Y : Type} (xs : List Y) (pos : 0 < xs.length) :
+    ∃ s : Source K Y, s.states = xs ∧ ∀ x, 0 < s.prob x := by
+  let count := fun ys : List Y => weighted (fun _ => (1:K)) ys (fun _ => 1)
+  have hn : 0 < count xs := by
+    cases xs with
+    | nil => simp at pos
+    | cons y ys =>
+      have h := weighted_nonneg (fun _ => (1:K)) (by intro; grind) ys
+        (fun _ => 1) (by intro; grind)
+      unfold count
+      rw [weighted]
+      grind
+  have cancel := Field.mul_inv_cancel (a := count xs) (by grind)
+  have hi : 0 < (count xs)⁻¹ := by
+    by_cases e : (count xs)⁻¹ ≤ 0
+    · have := OrderedRing.mul_le_mul_of_nonneg_left e (Std.le_of_lt hn)
+      grind
+    · grind
+  let p := fun _ : Y => (count xs)⁻¹
+  have scale (ys : List Y) :
+      weighted p ys (fun _ => 1) = count ys * (count xs)⁻¹ := by
+    induction ys with
+    | nil => unfold count; rw [weighted,weighted]; grind
+    | cons y ys ih =>
+      have e : count (y :: ys) = 1 * 1 + count ys := rfl
+      rw [weighted,ih,e]
+      unfold p
+      grind
+  exact ⟨⟨xs,p,fun _ => Std.le_of_lt hi,(scale xs).trans cancel⟩,rfl,fun _ => hi⟩
+
+-- Definition 5 supports of panel (a) give profile realizations.
+theorem of_mechanism {n : Nat} (s : Fin n → Assignment X)
+    (m : Mechanism K (X a) (X b) (X c) (X d))
+    (h : ∀ x, 0 < Alphabets.observed m x ↔ ∃ e, tuple (s e) = x) : Realizes A32 s := by
+  let g := pack m
+  let H : Fin 3 → Type := fun l => match l.val with
+    | 0 => Live m.eu.law × Live m.ea.law × Live m.ed.law
+    | 1 => Live m.ev.law × Live m.ec.law
+    | _ => Live m.ew.law × Live m.eb.law
+  let out : Grid H → Assignment X := fun t => untuple (g.out (t 0) (t 1) (t 2))
+  let f : (i : Node) → Input A32 H X i → X i := fun i =>
+    match i with
+    | a => fun x => g.a (x.1 ⟨0,Or.inl rfl⟩) (x.1 ⟨1,Or.inr rfl⟩)
+    | b => fun x => g.b (x.2 ⟨a,rfl⟩) (x.1 ⟨2,rfl⟩)
+    | c => fun x => g.c (x.2 ⟨b,rfl⟩) (x.1 ⟨1,Or.inl rfl⟩) (x.1 ⟨2,Or.inr rfl⟩)
+    | d => fun x => g.d (x.2 ⟨b,Or.inl rfl⟩) (x.2 ⟨c,Or.inr rfl⟩) (x.1 ⟨0,rfl⟩)
+  refine ⟨H,out,f,?_,?_,?_⟩
+  · intro t i
+    cases i <;> rfl
+  · intro t
+    have pos : 0 < Alphabets.observed m (g.out (t 0) (t 1) (t 2)) :=
+      (support_iff m _).mpr ⟨t 0,t 1,t 2,rfl⟩
+    obtain ⟨e,he⟩ := (h _).mp pos
+    exact ⟨e,by rw [← untuple_tuple (s e),he]⟩
+  · intro e
+    obtain ⟨u,v,w,hu⟩ := (support_iff m _).mp ((h _).mpr ⟨e,rfl⟩)
+    let t : Grid H := fun l => match l with
+      | 0 => u
+      | 1 => v
+      | 2 => w
+    exact ⟨t,by
+      change untuple (g.out u v w) = s e
+      rw [show g.out u v w = tuple (s e) from hu,untuple_tuple]⟩
+
+def grid {n : Nat} (u v w : Fin n) : Fin 3 → Fin n := fun l => match l with
+  | 0 => u
+  | 1 => v
+  | 2 => w
+
+-- A profile test for panel (a) yields a finite panel (a) model with the same image.
+theorem to_panel {n : Nat} (e0 : Fin n) (s : Fin n → Assignment X) (h : Test A32 s) :
+    ∃ g : PanelA (X a) (X b) (X c) (X d) (Fin n) (Fin n) (Fin n),
+      ∀ x, reaches g.out x ↔ ∃ e, tuple (s e) = x := by
+  obtain ⟨r,diag,loc⟩ := h
+  let ev := fun u v w => s (r (grid u v w))
+  let g : PanelA (X a) (X b) (X c) (X d) (Fin n) (Fin n) (Fin n) :=
+    { a := fun u v => ev u v e0 a
+      b := fun x w => if hx : ∃ u v, ev u v w a = x
+        then ev (choose hx) (choose (choose_spec hx)) w b else s e0 b
+      c := fun y v w => if hy : ∃ u, ev u v w b = y
+        then ev (choose hy) v w c else s e0 c
+      d := fun y z u => if hz : ∃ v w, ev u v w b = y ∧ ev u v w c = z
+        then ev u (choose hz) (choose (choose_spec hz)) d else s e0 d }
+  have out (u v w) : g.out u v w = tuple (ev u v w) := by
+    have ha : ev u v e0 a = ev u v w a := by
+      apply loc a
+      · intro l hl
+        change l = 0 ∨ l = 1 at hl
+        rcases hl with rfl|rfl <;> rfl
+      · intro j hj
+        exact False.elim hj
+    have hb : g.b (ev u v w a) w = ev u v w b := by
+      have hx : ∃ u' v', ev u' v' w a = ev u v w a := ⟨u,v,rfl⟩
+      change (if hx : ∃ u' v', ev u' v' w a = ev u v w a
+        then ev (choose hx) (choose (choose_spec hx)) w b else s e0 b) = _
+      rw [dif_pos hx]
+      apply loc b
+      · intro l hl
+        change l = 2 at hl
+        subst l
+        rfl
+      · intro j hj
+        change j = a at hj
+        subst j
+        exact choose_spec (choose_spec hx)
+    have hc : g.c (ev u v w b) v w = ev u v w c := by
+      have hy : ∃ u', ev u' v w b = ev u v w b := ⟨u,rfl⟩
+      change (if hy : ∃ u', ev u' v w b = ev u v w b
+        then ev (choose hy) v w c else s e0 c) = _
+      rw [dif_pos hy]
+      apply loc c
+      · intro l hl
+        change l = 1 ∨ l = 2 at hl
+        rcases hl with rfl|rfl <;> rfl
+      · intro j hj
+        change j = b at hj
+        subst j
+        exact choose_spec hy
+    have hd : g.d (ev u v w b) (ev u v w c) u = ev u v w d := by
+      have hz : ∃ v' w', ev u v' w' b = ev u v w b ∧ ev u v' w' c = ev u v w c :=
+        ⟨v,w,rfl,rfl⟩
+      change (if hz : ∃ v' w', ev u v' w' b = ev u v w b ∧ ev u v' w' c = ev u v w c
+        then ev u (choose hz) (choose (choose_spec hz)) d else s e0 d) = _
+      rw [dif_pos hz]
+      apply loc d
+      · intro l hl
+        change l = 0 at hl
+        subst l
+        rfl
+      · intro j hj
+        change j = b ∨ j = c at hj
+        rcases hj with rfl|rfl
+        · exact (choose_spec (choose_spec hz)).1
+        · exact (choose_spec (choose_spec hz)).2
+    have hga : g.a u v = ev u v w a := ha
+    simp only [PanelA.out,tuple]
+    rw [hga,hb,hc,hd]
+  refine ⟨g,fun x => ⟨?_,?_⟩⟩
+  · rintro ⟨u,v,w,rfl⟩
+    exact ⟨r (grid u v w),(out u v w).symm⟩
+  · rintro ⟨e,rfl⟩
+    have eq : grid e e e = fun _ => e := by
+      funext l
+      match l with
+      | 0 => rfl
+      | 1 => rfl
+      | 2 => rfl
+    refine ⟨e,e,e,?_⟩
+    rw [out]
+    change tuple (s (r (grid e e e))) = _
+    rw [eq,diag]
+
+-- Profile realizability for panel (a) is exactly Definition 5 support, at any finite alphabets.
+theorem def5_iff {n : Nat} (e0 : Fin n) (s : Fin n → Assignment X) :
+    Realizes A32 s ↔ ∃ m : Mechanism K (X a) (X b) (X c) (X d),
+      ∀ x, 0 < Alphabets.observed m x ↔ ∃ e, tuple (s e) = x := by
+  constructor
+  · intro h
+    obtain ⟨g,hg⟩ := to_panel e0 s (toTest A32 s h)
+    have pos : 0 < (List.finRange n).length := by
+      rw [List.length_finRange]
+      exact Nat.lt_of_le_of_lt (Nat.zero_le _) e0.isLt
+    obtain ⟨src,hs,hp⟩ := positive_source (K := K) (List.finRange n) pos
+    refine ⟨expand g src src src,fun x => ?_⟩
+    rw [expand_support g src src src (fun x _ => hp x) (fun x _ => hp x) (fun x _ => hp x)]
+    rw [← hg x]
+    constructor
+    · rintro ⟨u,_,v,_,w,_,hx⟩
+      exact ⟨u,v,w,hx⟩
+    · rintro ⟨u,v,w,hx⟩
+      exact ⟨u,by rw [hs]; exact List.mem_finRange u,v,by rw [hs]; exact List.mem_finRange v,
+        w,by rw [hs]; exact List.mem_finRange w,hx⟩
+  · rintro ⟨m,hm⟩
+    exact of_mechanism s m hm
+
+end Figure32a.Def5Bridge
