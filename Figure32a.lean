@@ -5981,3 +5981,350 @@ theorem five_realizes {D : Type} {n : Nat} (i : Fin 5)
   all_goals first | exact fun _ => rfl | exact fun _ j => ⟨j,rfl,rfl,rfl⟩
 
 end Figure32a.Five
+
+namespace Figure32a.Neighborhood
+open ProfileTest Node Columns Classical
+variable {X : Node → Type} {n : Nat} (s : Fin n → Assignment X)
+
+-- A is named by its BC neighborhood. C is named separately at each B.
+abbrev Types (X : Node → Type) : Node → Type
+  | a | d => X b → X c → Prop
+  | b => X b
+  | c => X a → Prop
+
+def column (y : X b) (x : X c) := fun v => available s v y x
+
+def core (i : Fin n) : Assignment (Types X) := fun j => match j with
+  | a | d => available s (s i a)
+  | b => s i b
+  | c => column s (s i b) (s i c)
+
+theorem incidence (v : X a) (y : X b) (x : X c) :
+    available (core s) (available s v) y (column s y x) ↔ available s v y x := by
+  constructor
+  · rintro ⟨i,ha,hb,hc⟩
+    change available s (s i a) = available s v at ha
+    change s i b = y at hb
+    subst y
+    change column s (s i b) (s i c) = column s (s i b) x at hc
+    rw [← ha]
+    change column s (s i b) x (s i a)
+    rw [← hc]
+    exact ⟨i,rfl,rfl,rfl⟩
+  · rintro ⟨i,ha,hb,hc⟩
+    subst v; subst y; subst x
+    exact ⟨i,rfl,rfl,rfl⟩
+
+-- Only observed labels are compared. C may reuse a name across B values.
+def Reduced : Prop :=
+  (∀ i j, (∀ y x, available s (s i a) y x ↔ available s (s j a) y x) → s i a = s j a) ∧
+  (∀ i j, s i b = s j b →
+    (∀ v, available s v (s i b) (s i c) ↔ available s v (s j b) (s j c)) → s i c = s j c) ∧
+  (∀ i j, s i d = s j d ↔ s i a = s j a)
+
+theorem reduced_core : Reduced (core s) := by
+  refine ⟨?_,?_,fun _ _ => Iff.rfl⟩
+  · intro i j h
+    change available s (s i a) = available s (s j a)
+    funext y x
+    exact propext ((incidence s _ _ _).symm.trans
+      ((h y (column s y x)).trans (incidence s _ _ _)))
+  · intro i j _ h
+    change column s (s i b) (s i c) = column s (s j b) (s j c)
+    funext v
+    exact propext ((incidence s _ _ _).symm.trans
+      ((h (available s v)).trans (incidence s _ _ _)))
+
+-- The extra source index selects the requested representative on the diagonal.
+noncomputable def pick {T P : Type} (f : T → P) (i k : T) : T :=
+  if f i = f k then i else choose (show ∃ j, f j = f k from ⟨k,rfl⟩)
+
+theorem pick_eq {T P : Type} (f : T → P) (i k : T) : f (pick f i k) = f k := by
+  unfold pick
+  split
+  · assumption
+  · exact choose_spec (show ∃ j, f j = f k from ⟨k,rfl⟩)
+
+theorem pick_local {T P : Type} (f : T → P) (i k l : T) (h : f k = f l) :
+    pick f i k = pick f i l := by
+  unfold pick
+  simp only [h]
+
+theorem neighborhood_lift (e : Fin n) (h : Realizes E (core s)) : Realizes E s := by
+  obtain ⟨r,diag,rule⟩ := toTest E _ h
+  let A := fun t => pick (available s) (s (t 0) a) (s (r t) a)
+  let B := fun t => s (r t) b
+  let C := fun t => pick (column s (B t)) (s (t 1) c) (s (r t) c)
+  let R := fun t => Color.selectEvent s (t 0) (A t) (B t) (C t)
+  have spec (t) : s (R t) a = A t ∧ s (R t) b = B t ∧ s (R t) c = C t := by
+    have ok : available s (A t) (B t) (C t) := by
+      apply (incidence s _ _ _).mp
+      unfold A C
+      rw [pick_eq (available s),pick_eq (column s (B t))]
+      exact ⟨r t,rfl,rfl,rfl⟩
+    unfold available at ok
+    simp only [R,Color.selectEvent,dif_pos ok]
+    split
+    · assumption
+    · exact choose_spec ok
+  apply ofTest E _ e
+  refine ⟨R,?_,?_⟩
+  · intro i
+    let t := fun _ : Fin 4 => i
+    have ha : available s (s (r t) a) = available s (s i a) := congrFun (diag i) a
+    have hb : B t = s i b := congrFun (diag i) b
+    have hc : column s (B t) (s (r t) c) = column s (s i b) (s i c) := congrFun (diag i) c
+    have ai : A t = s i a := if_pos ha.symm
+    have ci : C t = s i c := if_pos (by rw [hc,hb])
+    change s (R t) = s i
+    simp [R,ai,ci,hb,Color.selectEvent,t]
+  · intro j t u lat par
+    cases j with
+    | a =>
+      have ha : available s (s (r t) a) = available s (s (r u) a) :=
+        rule a t u lat (fun _ h => False.elim h)
+      rw [(spec t).1,(spec u).1]
+      unfold A
+      rw [lat 0 (Or.inl rfl)]
+      exact pick_local _ _ _ _ ha
+    | b =>
+      have eq := (spec t).1.symm.trans ((par a rfl).trans (spec u).1)
+      have ha := congrArg (available s) eq
+      simp only [A,pick_eq] at ha
+      rw [(spec t).2.1,(spec u).2.1]
+      exact rule b t u lat (by intro l hl; change l = a at hl; subst l; exact ha)
+    | c =>
+      have hb := (spec t).2.1.symm.trans ((par b rfl).trans (spec u).2.1)
+      have hc : column s (B t) (s (r t) c) = column s (B u) (s (r u) c) :=
+        rule c t u lat (by intro l hl; change l = b at hl; subst l; exact hb)
+      rw [(spec t).2.2,(spec u).2.2]
+      unfold C
+      rw [hb,lat 1 (Or.inl rfl)]
+      rw [hb] at hc
+      exact pick_local _ _ _ _ hc
+    | d =>
+      have hb := (spec t).2.1.symm.trans ((par b (Or.inl rfl)).trans (spec u).2.1)
+      have hc := (spec t).2.2.symm.trans ((par c (Or.inr rfl)).trans (spec u).2.2)
+      have hc' : column s (B t) (s (r t) c) = column s (B u) (s (r u) c) := by
+        have eq : column s (B t) (C t) = column s (B u) (C u) := by rw [hb,hc]
+        simpa only [C,pick_eq] using eq
+      have ha : available s (s (r t) a) = available s (s (r u) a) := by
+        apply rule d t u lat
+        intro l hl
+        change l = b ∨ l = c at hl
+        rcases hl with rfl|rfl
+        · exact hb
+        · exact hc'
+      have eq : A t = A u := by
+        unfold A
+        rw [lat 0 (Or.inl rfl)]
+        exact pick_local _ _ _ _ ha
+      simp only [R,lat 0 (Or.inl rfl),eq,hb,hc]
+
+-- A universal equivalence. We do not claim that merging labels in a
+-- particular realizing model preserves its locality.
+def BinaryAll : Prop :=
+  ∀ {Y : Node → Type} {m : Nat} (t : Fin m → Assignment Y), Fin m →
+    ∀ p q : Y b, p ≠ q → (∀ i, t i b = p ∨ t i b = q) → Realizes E t
+
+def BinaryReduced : Prop :=
+  ∀ {Y : Node → Type} {m : Nat} (t : Fin m → Assignment Y), Fin m →
+    ∀ p q : Y b, p ≠ q → (∀ i, t i b = p ∨ t i b = q) → Reduced t → Realizes E t
+
+theorem binary_iff : BinaryAll ↔ BinaryReduced := by
+  constructor
+  · intro h Y m t e p q diff bin _
+    exact h t e p q diff bin
+  · intro h Y m t e p q diff bin
+    exact neighborhood_lift t e (h (core t) e p q diff bin (reduced_core t))
+
+theorem core_flex (i : Fin n) (h : Color.flex (core s) i) : Color.flex s i := by
+  intro f
+  apply h
+  intro j hj
+  change available s (s j a) = available s (s i a) at hj
+  have ok : available s (s i a) (s j b) (s j c) := by
+    rw [← hj]
+    exact ⟨j,rfl,rfl,rfl⟩
+  obtain ⟨k,ha,hb,_⟩ := ok
+  exact hb.symm.trans (f k ha)
+
+-- Color the distinct flexible neighborhoods, not the individual labels.
+theorem colored_neighborhoods (e : Fin n) (p q : X b) (diff : p ≠ q)
+    (bin : ∀ i, s i b = p ∨ s i b = q)
+    (paint : (X b → X c → Prop) → Bool)
+    (proper : ∀ i j, Color.flex s i → Color.flex s j → s i b = s j b → s i c = s j c →
+      paint (available s (s i a)) = paint (available s (s j a)) →
+      available s (s i a) = available s (s j a)) : Realizes E s := by
+  apply neighborhood_lift s e
+  apply Color.color_realizes (core s) p q paint e diff bin
+  intro i j fi fj hb hc eq
+  change column s (s i b) (s i c) = column s (s j b) (s j c) at hc
+  have ok : available s (s j a) (s i b) (s i c) := by
+    change column s (s i b) (s i c) (s j a)
+    rw [hc]
+    exact ⟨j,rfl,rfl,rfl⟩
+  obtain ⟨k,ak,bk,ck⟩ := ok
+  have fk := Color.same_flex s ak.symm (core_flex s j fj)
+  have hk := proper i k (core_flex s i fi) fk bk.symm ck.symm
+  rw [ak] at hk
+  exact hk eq
+
+theorem two_neighborhoods (e : Fin n) (p q : X b) (diff : p ≠ q)
+    (bin : ∀ i, s i b = p ∨ s i b = q) (L R : X b → X c → Prop)
+    (two : ∀ i, Color.flex s i →
+      available s (s i a) = L ∨ available s (s i a) = R) : Realizes E s := by
+  apply neighborhood_lift s e
+  apply Color.two_flexible (core s) p q e diff bin L R
+  intro i fi
+  exact two i (core_flex s i fi)
+
+end Figure32a.Neighborhood
+
+namespace Figure32a.BinarySides
+open ProfileTest Node Mixed Request Columns Classical
+variable {X : Node → Type} {n : Nat} (s : Fin n → Assignment X) (p q : X b)
+
+def Small (y : X b) := ∃ x z, ∀ i, s i b = y → s i c = x ∨ s i c = z
+
+def Blocked (v : X c) :=
+  (∃ i, s i b = p ∧ s i c = v) ∧
+  ∀ k, s k b = p → s k c = v → ¬ safe s q k
+
+theorem obstruction (diff : p ≠ q) (bin : ∀ i, s i b = p ∨ s i b = q)
+    (start : ∃ i, s i b = p ∧ forced s i p) (no : ¬ Cover s p q) :
+    ∃ v, Blocked s p q v := by
+  apply Classical.byContradiction
+  intro none
+  apply no
+  refine ⟨diff,bin,start,?_⟩
+  intro i hi
+  apply Classical.byContradiction
+  intro miss
+  exact none ⟨s i c,⟨i,hi,rfl⟩,fun k hk ck ok => miss ⟨k,hk,ck,ok⟩⟩
+
+theorem unanchored {v : X c} (diff : p ≠ q) (bad : Blocked s p q v) :
+    ¬ anchor s p v := by
+  rintro ⟨i,fi,bi,ci⟩
+  exact bad.2 i bi ci (fun j aj bj _ => diff ((fi j aj).symm.trans bj))
+
+theorem separated {x v : X c} (diff : p ≠ q) (few : Small s p)
+    (ax : anchor s p x) (bad : Blocked s p q v) :
+    v ≠ x ∧ (∀ i, s i b = p → s i c ≠ x → s i c = v) ∧
+    (∀ z, anchor s p z → z = x) := by
+  have nv := unanchored s p q diff bad
+  have ne : v ≠ x := fun h => nv (h.symm ▸ ax)
+  obtain ⟨l,r,lr⟩ := few
+  obtain ⟨i,bi,ci⟩ := bad.1
+  obtain ⟨j,_,bj,cj⟩ := ax
+  have iv := lr i bi
+  have jx := lr j bj
+  have side (k) (bk : s k b = p) (nk : s k c ≠ x) : s k c = v := by
+    have := lr k bk
+    grind
+  refine ⟨ne,side,?_⟩
+  intro z az
+  obtain ⟨k,fk,bk,ck⟩ := az
+  apply Classical.byContradiction
+  intro nz
+  have eq : z = v := ck.symm.trans (side k bk (by rw [ck]; exact nz))
+  exact nv ⟨k,fk,bk,ck.trans eq⟩
+
+theorem cross {x y v : X c} (bad : Blocked s p q v)
+    (side : ∀ i, s i b = p → s i c ≠ x → s i c = v)
+    (unique : ∀ z, anchor s q z → z = y) (i : Fin n)
+    (bi : s i b = p) (ne : s i c ≠ x) : available s (s i a) q y := by
+  apply Classical.byContradiction
+  intro miss
+  apply bad.2 i bi (side i bi ne)
+  intro j aj bj ajc
+  exact miss ⟨j,aj,bj,unique _ ajc⟩
+
+theorem binary_sides (e : Fin n) (diff : p ≠ q) (bin : ∀ i, s i b = p ∨ s i b = q)
+    (sp : Small s p) (sq : Small s q) : Realizes E s := by
+  have common (l r : X b) (lr : ∀ i, s i b = l ∨ s i b = r)
+      (no : ¬ ∃ i, s i b = l ∧ forced s i l) : Realizes E s := by
+    apply commonB_realize s e r
+    intro i
+    apply Classical.byContradiction
+    intro miss
+    have f : forced s i l := fun j h => (lr j).resolve_right (fun b' => miss ⟨j,h,b'⟩)
+    exact no ⟨i,f i rfl,f⟩
+  have rev := fun i => (bin i).symm
+  by_cases hp : ∃ i, s i b = p ∧ forced s i p
+  case neg => exact common p q bin hp
+  by_cases hq : ∃ i, s i b = q ∧ forced s i q
+  case neg => exact common q p rev hq
+  by_cases cp : Cover s p q
+  · exact request_realizes s p q e cp
+  by_cases cq : Cover s q p
+  · exact request_realizes s q p e cq
+  obtain ⟨v,pbad⟩ := obstruction s p q diff bin hp cp
+  obtain ⟨w,qbad⟩ := obstruction s q p diff.symm rev hq cq
+  obtain ⟨l,bl,fl⟩ := hp
+  obtain ⟨r,br,fr⟩ := hq
+  obtain ⟨_,ps,pu⟩ := separated s p q diff sp ⟨l,fl,bl,rfl⟩ pbad
+  obtain ⟨wn,qs,qu⟩ := separated s q p diff.symm sq ⟨r,fr,br,rfl⟩ qbad
+  let tag := fun a' : X a =>
+    if ∀ i, s i a = a' → s i b = p then some false
+    else if ∀ i, s i a = a' → s i b = q then some true else none
+  have tl : tag (s l a) = some false := if_pos fl
+  have tr : tag (s r a) = some true := by
+    have nf : ¬ forced s r p := fun h => diff ((h r rfl).symm.trans br)
+    unfold tag
+    unfold forced at nf fr
+    rw [if_neg nf,if_pos fr]
+  apply Routed.family_realizes s p q (s l c) (s r c) tag e
+  refine ⟨diff,bin,?_,?_,⟨_,tl,l,rfl,bl,rfl⟩,⟨_,tr,r,rfl,br,rfl⟩,?_,?_,?_⟩
+  · intro i hi
+    unfold tag at hi
+    split at hi
+    next h => exact h i rfl
+    · split at hi <;> contradiction
+  · intro i hi
+    unfold tag at hi
+    split at hi
+    · contradiction
+    · split at hi
+      next h => exact h i rfl
+      · contradiction
+  · intro i ti
+    by_cases need : s i b = p ∧ s i c ≠ s l c
+    · exact ⟨_,cross s p q pbad ps qu i need.1 need.2,fun _ _ => rfl⟩
+    have ex : has s i q := by
+      apply Classical.byContradiction
+      intro miss
+      have fi : forced s i p := fun j h => (bin j).resolve_right (fun eq => miss ⟨j,h,eq⟩)
+      exact absurd ti (by unfold forced at fi; unfold tag; rw [if_pos fi]; decide)
+    obtain ⟨j,aj,bj⟩ := ex
+    exact ⟨_,⟨j,aj,bj,rfl⟩,fun bp ne => False.elim (need ⟨bp,ne⟩)⟩
+  · intro i _ bi ne
+    exact cross s q p qbad qs pu i bi ne
+  · obtain ⟨i,bi,ci⟩ := qbad.1
+    exact ⟨i,bi,fun h => wn (ci.symm.trans h)⟩
+
+end Figure32a.BinarySides
+
+namespace Figure32a.BinarySides
+open ProfileTest Node Neighborhood
+variable {X : Node → Type} {n : Nat} (s : Fin n → Assignment X)
+
+-- Count distinct sets of A neighbors, even when C has many names.
+def TwoColumns (y : X b) :=
+  ∃ L R : X a → Prop, ∀ i, s i b = y → column s y (s i c) = L ∨ column s y (s i c) = R
+
+theorem small_core (y : X b) (h : TwoColumns s y) : Small (core s) y := by
+  obtain ⟨L,R,h⟩ := h
+  refine ⟨L,R,?_⟩
+  intro i hi
+  change s i b = y at hi
+  subst y
+  exact h i rfl
+
+theorem binary_two_columns (e : Fin n) (p q : X b) (diff : p ≠ q)
+    (bin : ∀ i, s i b = p ∨ s i b = q)
+    (sp : TwoColumns s p) (sq : TwoColumns s q) : Realizes E s :=
+  neighborhood_lift s e
+    (binary_sides (core s) p q e diff bin (small_core s p sp) (small_core s q sq))
+
+end Figure32a.BinarySides
