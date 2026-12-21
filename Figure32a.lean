@@ -5668,3 +5668,104 @@ theorem distinct_supports :
   decide +kernel
 
 end Figure32a.RowSplit
+
+namespace Figure32a.Five
+open ProfileTest Node RowSplit Columns
+
+-- p=0 and q=1. Each list contains the ten target ABC triples.
+abbrev Triple := Nat × Nat × Nat
+def pattern (i : Fin 5) : List Triple :=
+  match i.val with
+  | 0 => [(0,0,0),(1,1,0),(2,0,0),(2,1,0),(3,0,0),(3,0,1),(3,1,0),(4,0,0),(4,0,2),(4,1,1)]
+  | 1 => [(0,0,0),(1,1,0),(2,0,0),(2,1,0),(3,0,1),(3,0,2),(3,1,0),(4,0,0),(4,0,1),(4,1,1)]
+  | 2 => [(0,0,0),(1,1,0),(2,0,1),(2,1,0),(3,0,0),(3,0,2),(3,1,0),(4,0,0),(4,0,1),(4,1,1)]
+  | 3 => [(0,0,0),(1,1,0),(2,0,1),(2,1,0),(3,0,1),(3,0,2),(3,1,0),(4,0,0),(4,0,1),(4,1,1)]
+  | _ => [(0,0,0),(1,1,0),(2,0,0),(2,0,1),(2,1,0),(3,0,0),(3,1,1),(4,0,0),(4,0,2),(4,1,1)]
+
+-- Flat response tables in lexicographic input order, last input fastest.
+structure Table where
+  labels : List Nat
+  sides : List Nat
+  outputs : List Nat
+  decoder : List Nat
+
+def witness (i : Fin 5) : Table :=
+  match i.val with
+  | 0 =>
+    ⟨[0,1,4,4,2,4,4,3,4],
+     [0,0,0,0,1,1,1,1,1,1,1,0,0,0,1,0,0,1,1,1],
+     [0,0,1,0,2,0,1,1,0,0,1,1],
+     [0,0,4,2,4,3,3,3,3,3,3,3,4,4,4,4,4,4,1,1,2,2,3,1,4,4,4,4,4,4,0,0,0,0,0,0]⟩
+  | 1 =>
+    ⟨[0,0,3,2,2,4,1,4,4],
+     [0,0,0,0,1,1,1,1,0,1,0,0,0,1,0,0,0,0,1,1],
+     [0,0,0,0,1,2,0,0,0,1,0,1],
+     [0,0,2,2,4,4,3,3,4,4,4,4,3,3,3,3,3,3,3,3,2,2,1,1,4,4,4,4,4,4,0,0,0,0,0,0]⟩
+  | 2 =>
+    ⟨[0,1,4,4,1,4,3,3,2],
+     [0,0,0,0,1,1,1,1,0,0,0,1,0,0,1,0,1,1,0,0],
+     [0,0,0,2,1,1,1,0,0,0,1,0],
+     [0,0,4,4,3,3,4,4,4,4,2,2,3,3,3,3,3,3,1,1,1,1,3,2,4,4,4,4,4,4,0,0,0,0,0,0]⟩
+  | 3 =>
+    ⟨[0,3,4,4,2,4,4,1,4],
+     [0,0,0,0,1,1,1,1,1,0,1,1,1,0,0,0,0,1,1,1],
+     [0,0,1,2,1,0,1,1,0,0,1,1],
+     [0,0,4,4,4,4,4,3,4,2,4,3,3,3,4,3,3,3,3,4,2,2,1,1,4,4,4,4,4,4,0,0,0,0,0,0]⟩
+  | _ =>
+    ⟨[0,1,4,3,2,3,4,2,4],
+     [0,0,0,0,1,1,1,1,0,0,1,0,1,1,0,1,0,1,1,1],
+     [0,0,1,0,2,0,1,1,0,0,1,1],
+     [0,0,3,2,4,2,2,4,2,2,2,2,4,4,4,4,4,4,1,1,2,1,2,4,4,4,3,3,4,4,0,0,0,0,0,0]⟩
+
+def Table.la (t : Table) (u v : Fin 3) := t.labels.getD (3*u.val + v.val) 0
+def Table.sb (t : Table) (l : Nat) (w z : Fin 2) :=
+  t.sides.getD (4*l + 2*w.val + z.val) 0
+def Table.oc (t : Table) (y : Nat) (v : Fin 3) (w : Fin 2) :=
+  t.outputs.getD (6*y + 2*v.val + w.val) 0
+def Table.dec (t : Table) (u : Fin 3) (z : Fin 2) (y x : Nat) :=
+  t.decoder.getD (18*y + 6*x + 2*u.val + z.val) 0
+
+def Table.abc (t : Table) (u v : Fin 3) (w z : Fin 2) : Triple :=
+  let l := t.la u v
+  let y := t.sb l w z
+  (l,y,t.oc y v w)
+
+theorem safe_decode : ∀ i : Fin 5, ∀ u v w z,
+    let t := witness i
+    let x := t.abc u v w z
+    x ∈ pattern i ∧ t.dec u z x.2.1 x.2.2 = x.1 := by
+  decide +kernel
+
+theorem all_hit : ∀ i : Fin 5, ∀ x ∈ pattern i, ∃ u v w z, (witness i).abc u v w z = x := by
+  decide +kernel
+
+def visible (D : Type) : Node → Type
+  | a | b | c => Nat
+  | d => D
+
+-- No condition on D. Multiple events may have the same ABC.
+theorem five_realizes {D : Type} {n : Nat} (i : Fin 5)
+    (s : Fin n → Assignment (visible D))
+    (valid : ∀ j, (s j a,s j b,s j c) ∈ pattern i)
+    (full : ∀ l y x, (l,y,x) ∈ pattern i → available s l y x) :
+    Realizes E s := by
+  let t := witness i
+  let copy := fun j => event (s j a) (s j b) (s j c)
+  have old : Realizes E copy := by
+    apply RowSplit.realizes t.la t.sb t.oc (fun _ => id) copy t.dec id (fun _ _ => rfl)
+    · intro u v w z
+      exact (safe_decode i u v w z).2
+    · intro u v w z
+      obtain ⟨j,ha,hb,hc⟩ := full _ _ _ (safe_decode i u v w z).1
+      exact ⟨j,by simp only [copy,ha,hb,hc]; rfl⟩
+    · intro j
+      obtain ⟨u,v,w,z,h⟩ := all_hit i _ (valid j)
+      refine ⟨u,v,w,z,?_⟩
+      exact congrArg (fun x : Triple => event x.1 x.2.1 x.2.2) h
+  have first : ∀ k, (0,0,0) ∈ pattern k := by decide +kernel
+  obtain ⟨e,_⟩ := full 0 0 0 (first i)
+  apply Refine.lift_support copy s e old (fun _ _ _ _ hd => hd) id (fun _ => id) id
+    (fun _ _ => rfl) (fun _ => rfl) id id (fun _ _ h => h) (fun _ _ h => h)
+  all_goals first | exact fun _ => rfl | exact fun _ j => ⟨j,rfl,rfl,rfl⟩
+
+end Figure32a.Five
