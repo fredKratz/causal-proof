@@ -4859,3 +4859,335 @@ theorem bothTriangle_realizes : Realizes E (X := fun _ => Fin 7) bothTriangle :=
   constructor <;> (try unfold available) <;> decide +kernel
 
 end Figure32a.Bilateral
+
+namespace Figure32a.Routed
+open ProfileTest Node Color Classical
+variable {X : Node → Type} {n : Nat} (s : Fin n → Assignment X)
+
+open Columns
+
+-- none means flexible. The two other tags force p and q respectively.
+structure Family (p q : X b) (x y : X c) (tag : X a → Option Bool) : Prop where
+  diff : p ≠ q
+  binary : ∀ i, s i b = p ∨ s i b = q
+  left : ∀ i, tag (s i a) = some false → s i b = p
+  right : ∀ i, tag (s i a) = some true → s i b = q
+  lrep : ∃ l, tag l = some false ∧ available s l p x
+  rrep : ∃ r, tag r = some true ∧ available s r q y
+  route : ∀ i, tag (s i a) = none → ∃ v, available s (s i a) q v ∧
+    (s i b = p → s i c ≠ x → v = y)
+  bridge : ∀ i, tag (s i a) = none → s i b = q → s i c ≠ y → available s (s i a) p x
+  extra : ∃ i, s i b = q ∧ s i c ≠ y
+
+variable (p q : X b) (x y : X c) (tag : X a → Option Bool)
+
+open Wide (special pick forcedAt)
+
+open Bilateral (Row)
+
+-- A p event at x may use any q partner. Other p events need the normal column.
+noncomputable def dest (h : Family s p q x y tag) (extra : X c) (j : Fin n) :=
+  if e : tag (s j a) = none then
+    if s j b = q then s j c else choose (h.route j e)
+  else column s q y tag extra j
+
+theorem normal (h : Family s p q x y tag) (i : Fin n) (ti : tag (s i a) = none)
+    (u : X c) (ok : available s (s i a) p u) (ne : u ≠ x) : available s (s i a) q y := by
+  obtain ⟨j,aj,bj,cj⟩ := ok
+  obtain ⟨v,hv,ev⟩ := h.route j (by rw [aj]; exact ti)
+  rw [ev bj (fun e => ne (cj.symm.trans e)),aj] at hv
+  exact hv
+
+theorem plan_exists (h : Family s p q x y tag) (extra : X c) (ne : extra ≠ y) (i : Fin n) :
+    ∃ A P, (¬ special s x tag i → A (dest s p q x y tag h extra i) = s i a) ∧
+      (tag (s i a) = none → available s (s i a) q y → A y = s i a) ∧
+      (tag (A y) ≠ some true → A y = s i a) ∧
+      (tag (s i a) ≠ none → tag (A y) = some true) ∧
+      Row s p q x y tag A P := by
+  cases ti : tag (s i a) with
+  | some t =>
+    obtain ⟨l,hl,al⟩ := h.lrep
+    obtain ⟨r,hr,ar⟩ := h.rrep
+    have pair (u v : X a) (hu : tag u = some false) (hv : tag v = some true)
+        (au : available s u p x) (av : available s v q y) :
+        Row s p q x y tag (fun j => if j = y then v else u) (fun _ => u) := by
+      intro j _ w z
+      by_cases e : j = y
+      · subst j
+        simp [send,hv,emit,av,h.diff.symm]
+      · simp [e,send,hu,emit,h.diff,au]
+    cases t with
+    | false =>
+      have hb := h.left i ti
+      by_cases hc : s i c = x
+      · refine ⟨_,_,?_,?_,?_,?_,pair _ _ ti hr ⟨i,rfl,hb,hc⟩ ar⟩
+        all_goals simp [dest,column,hb,h.diff,ti,ne,hr]; try grind
+      · refine ⟨_,_,?_,?_,?_,?_,pair _ _ hl hr al ar⟩
+        all_goals simp [special,hc,ti,hr]; try grind
+    | true =>
+      have hb := h.right i ti
+      let A := fun v => if v = s i c then s i a else if v = y then r else l
+      refine ⟨A,fun _ => l,?_,by simp,?_,?_,?_⟩
+      · simp [A,dest,ti,column,hb]
+      · by_cases e : y = s i c <;> simp [A,e,hr,ti]
+      · by_cases e : y = s i c <;> simp [A,e,hr,ti]
+      · intro v _ w z
+        by_cases e : v = s i c
+        · subst v
+          have ok : available s (s i a) q (s i c) := ⟨i,rfl,hb,rfl⟩
+          simp [A,send,ti,emit,ok,h.diff.symm]
+        · by_cases ey : v = y
+          · simp [A,ey,show y ≠ s i c by grind,send,hr,emit,ar,h.diff.symm]
+          · simp [A,e,ey,send,hl,emit,h.diff,al]
+  | none =>
+    obtain ⟨r,hr,ar⟩ := h.rrep
+    let good := fun v => ∃ j, s j b = q ∧ s j c = v
+    let A := fun v => if available s (s i a) q v then s i a else
+      if v = y then r else if e : good v then s (choose e) a else r
+    refine ⟨A,fun z => s z a,?_,?_,?_,by simp,?_⟩
+    · intro _
+      have ok : available s (s i a) q (dest s p q x y tag h extra i) := by
+        by_cases e : s i b = q
+        · simp [dest,ti,e]; exact ⟨i,rfl,e,rfl⟩
+        · simpa [dest,ti,e] using (choose_spec (h.route i ti)).1
+      simp [A,ok]
+    · intro _ ok
+      simp [A,ok]
+    · by_cases e : available s (s i a) q y <;> simp [A,e,hr]
+    intro v hv w z
+    have props : available s (A v) q v ∧ (tag (A v) = none →
+        v ≠ y → available s (A v) p x) := by
+      have ok : available s (A v) q v := by
+        unfold A
+        split
+        · assumption
+        split
+        · subst v; exact ar
+        next ne =>
+          have ex : good v := hv.resolve_left ne
+          rw [dif_pos ex]
+          exact ⟨_,rfl,choose_spec ex⟩
+      refine ⟨ok,?_⟩
+      obtain ⟨j,aj,bj,cj⟩ := ok
+      intro tj ne
+      rw [← aj]
+      exact h.bridge j (by rw [aj]; exact tj) bj (fun e => ne (cj.symm.trans e))
+    by_cases lockedCase : tag (A v) ≠ none
+    · have locked : tag (A v) = some true := by
+        obtain ⟨j,aj,bj,_⟩ := props.1
+        cases e : tag (A v) with
+        | none => contradiction
+        | some b' =>
+          cases b' with
+          | true => rfl
+          | false => exact False.elim (h.diff ((h.left j (aj ▸ e)).symm.trans bj))
+      simp [send,locked,emit,props.1,h.diff.symm]
+    have free := Classical.byContradiction lockedCase
+    by_cases req : w = z ∧ s z a = A v ∧ s z b = p
+    · have e : send s p q tag (A v) w z = p := by simp [send,free,req]
+      simp only [e,emit,if_neg h.diff]
+      refine ⟨?_,fun _ => req.2.1.symm⟩
+      split
+      · rw [req.1]
+        exact ⟨z,req.2.1,req.2.2,rfl⟩
+      · exact props.2 free (by assumption)
+    · have e : send s p q tag (A v) w z = q := by simp [send,free,req]
+      simp [e,emit,h.diff.symm,props.1]
+
+theorem family_test (h : Family s p q x y tag) : Test E s := by
+  obtain ⟨k,bk,ne⟩ := h.extra
+  let V := dest s p q x y tag h (s k c)
+  have hv (j) : V j = y ∨ ∃ l, s l b = q ∧ s l c = V j := by
+    unfold V dest
+    split
+    next tj =>
+      split
+      next e => exact Or.inr ⟨j,e,rfl⟩
+      · obtain ⟨l,_,bl,cl⟩ := (choose_spec (h.route j tj)).1
+        exact Or.inr ⟨l,bl,cl⟩
+    · unfold column
+      split
+      next e => exact Or.inr ⟨j,e,rfl⟩
+      · split
+        · exact Or.inr ⟨k,bk,rfl⟩
+        · exact Or.inl rfl
+  let plan := plan_exists s p q x y tag h (s k c) ne
+  let A := fun i => choose (plan i)
+  let P := fun i => choose (choose_spec (plan i))
+  have rows := fun i => choose_spec (choose_spec (plan i))
+  let S := special s x tag
+  let av := fun t : Fin 4 → Fin n =>
+    if S (t 1) then pick s p tag (t 0) (s (t 1) c) else A (t 0) (V (t 1))
+  let B := fun t => send s p q tag (av t) (t 2) (t 3)
+  let C := fun t => if S (t 1) then (if B t = q then y else s (t 1) c)
+                    else emit s q x y (V (t 1)) (t 2) (B t)
+  let r := fun t => selectEvent s (t 0) (av t) (B t) (C t)
+  have data (t) : available s (av t) (B t) (C t) ∧
+      (B t = p → av t = if C t = x then P (t 0) (t 3) else pick s p tag (t 0) (C t)) ∧
+      (B t = q → av t = A (t 0) (C t)) := by
+    let i := t 0
+    let j := t 1
+    by_cases sp : S (t 1)
+    · have f : forcedAt s p tag (s j a) (s j c) := ⟨sp.1,j,rfl,h.left j sp.1,rfl⟩
+      have eq : av t = pick s p tag i (s j c) := if_pos sp
+      have alt : (av t = s i a ∧ tag (s i a) = none ∧ available s (s i a) p (s j c)) ∨
+          forcedAt s p tag (av t) (s j c) := by
+        rw [eq]
+        unfold pick
+        split
+        · exact Or.inl ⟨rfl,by assumption⟩
+        split
+        · exact Or.inr (by assumption)
+        have ex : ∃ v, forcedAt s p tag v (s j c) := ⟨_,f⟩
+        rw [dif_pos ex]
+        exact Or.inr (choose_spec ex)
+      by_cases bq : B t = q
+      · have ct : C t = y := by simp [C,sp,bq]
+        rcases alt with ⟨ea,ti,ok⟩|fa
+        · have ny := normal s p q x y tag h i ti _ ok sp.2
+          rw [ct,bq,ea]
+          exact ⟨ny,fun e => False.elim (h.diff e.symm),fun _ => ((rows i).2.1 ti ny).symm⟩
+        · exact False.elim (h.diff (by simpa [B,send,fa.1] using bq))
+      · have ct : C t = s j c := by simp [C,sp,bq,j]
+        have bp : B t = p := by
+          suffices B t = p ∨ B t = q from this.resolve_right bq
+          unfold B send
+          split
+          · exact Or.inl rfl
+          · exact Or.inr rfl
+          · split <;> simp
+        rw [ct,bp,if_neg (show s j c ≠ x from sp.2)]
+        refine ⟨?_,fun _ => eq,fun e => False.elim (h.diff e)⟩
+        rcases alt with ⟨ea,_,ok⟩|fa
+        · rw [ea]; exact ok
+        · exact fa.2
+    · have ea : av t = A (t 0) (V (t 1)) := if_neg sp
+      have ec : C t = emit s q x y (V (t 1)) (t 2) (B t) := if_neg sp
+      have base : available s (av t) (B t) (C t) ∧ (B t = p → av t = P (t 0) (t 3)) := by
+        rw [ec]
+        simp only [B,ea]
+        exact (rows (t 0)).2.2.2.2 _ (hv (t 1)) (t 2) (t 3)
+      refine ⟨base.1,?_,fun bq => by simpa [ec,emit,bq] using ea⟩
+      intro bp
+      split
+      · exact base.2 bp
+      next ne' =>
+        have vy : V (t 1) = y := by
+          apply Classical.byContradiction
+          intro bad
+          exact ne' (by simp [ec,emit,bp,h.diff,bad])
+        rw [vy] at ea
+        have ti : tag (s (t 0) a) = none := by
+          apply Classical.byContradiction
+          intro bad
+          have ta : tag (A (t 0) y) = some true := (rows (t 0)).2.2.2.1 bad
+          exact h.diff (by simpa [B,ea,send,ta] using bp.symm)
+        have free : tag (A (t 0) y) ≠ some true := by
+          intro e
+          exact h.diff (by simpa [B,ea,send,e] using bp.symm)
+        have own := ea.trans ((rows (t 0)).2.2.1 free)
+        have ok := base.1
+        rw [own,bp] at ok
+        simp [pick,ti,ok,own]
+  have spec (t) : s (r t) a = av t ∧ s (r t) b = B t ∧ s (r t) c = C t := by
+    have ex := (data t).1
+    unfold available at ex
+    simp only [r,selectEvent,dif_pos ex]
+    split
+    · assumption
+    · exact choose_spec ex
+  have sides (t) : B t = p ∨ B t = q := by
+    unfold B send
+    split
+    · exact Or.inl rfl
+    · exact Or.inr rfl
+    · split <;> simp
+  refine ⟨r,?_,?_⟩
+  · intro i
+    have ai : av (fun _ => i) = s i a := by
+      by_cases sp : S i
+      · have f : forcedAt s p tag (s i a) (s i c) := ⟨sp.1,i,rfl,h.left i sp.1,rfl⟩
+        simp [av,sp,pick,f]
+      · simpa [av,sp] using (rows i).1 sp
+    have bi : B (fun _ => i) = s i b := by
+      unfold B
+      rw [ai]
+      cases ti : tag (s i a) with
+      | none =>
+        rcases h.binary i with bp|bq
+        · simp [send,ti,bp]
+        · simp [send,ti,bq,h.diff.symm]
+      | some v =>
+        cases v with
+        | false => simp [send,ti,(h.left i ti)]
+        | true => simp [send,ti,(h.right i ti)]
+    have ci : C (fun _ => i) = s i c := by
+      unfold C
+      rw [bi]
+      by_cases sp : S i
+      · simp [sp,h.left i sp.1,h.diff]
+      · rcases h.binary i with bp|bq
+        · by_cases t : tag (s i a) = some false
+          · have cx : s i c = x := Classical.byContradiction fun bad => sp ⟨t,bad⟩
+            simp [sp,emit,V,dest,column,bp,h.diff,t,ne,cx]
+          · have ti : tag (s i a) = none := by
+              cases e : tag (s i a) with
+              | none => rfl
+              | some v =>
+                cases v with
+                | false => contradiction
+                | true => exact False.elim (h.diff (bp.symm.trans (h.right i e)))
+            by_cases cx : s i c = x
+            · simp [sp,emit,bp,h.diff,cx]
+            · have ey := (choose_spec (h.route i ti)).2 bp cx
+              have vy : V i = y := by unfold V dest; rw [dif_pos ti,if_neg (bp ▸ h.diff)]; exact ey
+              simp [sp,emit,bp,h.diff,vy]
+        · by_cases ti : tag (s i a) = none <;> simp [sp,emit,V,dest,column,bq,ti]
+    simp [r,ai,bi,ci,selectEvent]
+  · intro j t u lat par
+    cases j with
+    | a =>
+      rw [(spec t).1,(spec u).1]
+      simp only [av,lat 0 (Or.inl rfl),lat 1 (Or.inr rfl)]
+    | b =>
+      have ha := (spec t).1.symm.trans ((par a rfl).trans (spec u).1)
+      rw [(spec t).2.1,(spec u).2.1]
+      simp only [B,ha,lat 2 (Or.inl rfl),lat 3 (Or.inr rfl)]
+    | c =>
+      have hb := (spec t).2.1.symm.trans ((par b rfl).trans (spec u).2.1)
+      rw [(spec t).2.2,(spec u).2.2]
+      simp only [C,hb,lat 1 (Or.inl rfl),lat 2 (Or.inr rfl)]
+    | d =>
+      have hb := (spec t).2.1.symm.trans ((par b (Or.inl rfl)).trans (spec u).2.1)
+      have hc := (spec t).2.2.symm.trans ((par c (Or.inr rfl)).trans (spec u).2.2)
+      have row := lat 0 (Or.inl rfl)
+      have zz := lat 3 (Or.inr rfl)
+      have ha : av t = av u := by
+        rcases sides t with bp|bq
+        · rw [(data t).2.1 bp,(data u).2.1 (hb.symm.trans bp),row,zz,hc]
+        · rw [(data t).2.2 bq,(data u).2.2 (hb.symm.trans bq),row,hc]
+      simp only [r,row,ha,hb,hc]
+
+theorem family_realizes (e : Fin n) (h : Family s p q x y tag) : Realizes E s :=
+  ofTest E s e (family_test s p q x y tag h)
+
+def disjoint (i : Fin 14) : Assignment (fun _ : Node => Fin 8) := fun node =>
+  match node with
+  | a | d => ([0,1,2,2,3,3,4,4,2,3,5,6,7,7] : List (Fin 8))[i.val]'(by exact i.isLt)
+  | b => if i.val % 2 = 1 then 1 else 0
+  | c => if i.val = 12 then 0 else if i.val = 13 then 3 else if i.val = 11 then 2 else if i.val ≥ 8 then 1 else 0
+
+theorem disjoint_realizes : Realizes E (X := fun _ => Fin 8) disjoint := by
+  apply family_realizes (X := fun _ => Fin 8) disjoint 0 1 0 0
+    (fun v => if v = 0 ∨ v = 5 then some false else if v = 1 ∨ v = 6 then some true else none) 0
+  constructor <;> (try unfold available) <;> decide +kernel
+
+-- Both labels occur on both sides, but no q output works for both.
+theorem no_common :
+    let has := available (X := fun _ => Fin 8) disjoint
+    has 4 0 0 ∧ has 4 1 0 ∧ has 7 0 0 ∧ has 7 1 3 ∧
+      ¬ ∃ v, has 4 1 v ∧ has 7 1 v := by
+  dsimp only [available]
+  decide +kernel
+
+end Figure32a.Routed
