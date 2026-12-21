@@ -5769,3 +5769,143 @@ theorem five_realizes {D : Type} {n : Nat} (i : Fin 5)
   all_goals first | exact fun _ => rfl | exact fun _ j => ⟨j,rfl,rfl,rfl⟩
 
 end Figure32a.Five
+
+namespace Figure32a.Compatible
+open ProfileTest Node RowSplit Columns Classical
+variable {A B C V W Z D : Type} (side : A → W → Z → B) (emit : B → V → W → C)
+    (allowed : A → B → C → Prop)
+
+-- One row is one possible state of U. A signature records precisely what
+-- D can observe beyond U. V and W may differ between the two cells.
+def shows (r : V → A) (v : V) (w : W) (z : Z) (b' : B) (c' : C) :=
+  side (r v) w z = b' ∧ emit b' v w = c'
+
+def CompatibleRow (r : V → A) : Prop :=
+  (∀ v w z, let y := side (r v) w z;
+             allowed (r v) y (emit y v w)) ∧
+  ∀ v w v' w' z y x, shows side emit r v w z y x →
+    shows side emit r v' w' z y x → r v = r v'
+
+-- The row may be chosen separately for each desired triple.
+def Covers : Prop :=
+  ∀ l y x, allowed l y x → ∃ r, CompatibleRow side emit allowed r ∧
+    ∃ v w z, r v = l ∧ shows side emit r v w z y x
+
+-- For fixed B and C responses this is exactly the decoder-existence
+-- problem, with U unrestricted. No decoder or U alphabet is supplied.
+def HasDecoder : Prop :=
+  ∃ (U : Type) (label : U → V → A) (readD : U → Z → B → C → A),
+    (∀ u v w z, let y := side (label u v) w z;
+                 let x := emit y v w;
+                 allowed (label u v) y x ∧ readD u z y x = label u v) ∧
+    ∀ l y x, allowed l y x → ∃ u v w z, label u v = l ∧ shows side emit (label u) v w z y x
+
+theorem rows_iff (a0 : A) : Covers side emit allowed ↔ HasDecoder side emit allowed := by
+  constructor
+  · intro cover
+    let U := {r // CompatibleRow side emit allowed r}
+    let seen := fun (u : U) z y x l => ∃ v w, u.val v = l ∧ shows side emit u.val v w z y x
+    let readD := fun u z y x => if e : ∃ l, seen u z y x l then choose e else a0
+    refine ⟨U,Subtype.val,readD,?_,?_⟩
+    · intro u v w z
+      let y := side (u.val v) w z
+      let x := emit y v w;
+      have obs : shows side emit u.val v w z y x := ⟨rfl,rfl⟩
+      have ex : ∃ l, seen u z y x l := ⟨_,v,w,rfl,obs⟩
+      refine ⟨u.property.1 v w z,?_⟩
+      change readD u z y x = u.val v
+      unfold readD
+      rw [dif_pos ex]
+      obtain ⟨v',w',eq,obs'⟩ := choose_spec ex
+      exact eq.symm.trans (u.property.2 v' w' v w z y x obs' obs)
+    · intro l y x ok
+      obtain ⟨r,good,hit⟩ := cover l y x ok
+      exact ⟨⟨r,good⟩,hit⟩
+  · rintro ⟨U,label,readD,law,hit⟩ l y x ok
+    obtain ⟨u,hu⟩ := hit l y x ok
+    refine ⟨label u,⟨fun v w z => (law u v w z).1,?_⟩,hu⟩
+    intro v w v' w' z b' c' h h'
+    have decode (i j) (o : shows side emit (label u) i j z b' c') :
+        readD u z b' c' = label u i := by
+      simpa only [o.1,o.2] using (law u i j z).2
+    exact (decode v w h).symm.trans (decode v' w' h')
+
+abbrev Visible (A B C D : Type) : Node → Type
+  | a => A
+  | b => B
+  | c => C
+  | d => D
+
+theorem compatible_realizes {n : Nat} (s : Fin n → Assignment (Visible A B C D)) (e : Fin n)
+    (valid : ∀ i, allowed (s i a) (s i b) (s i c))
+    (full : ∀ l y x, allowed l y x → available s l y x)
+    (cover : Covers side emit allowed) : Realizes E s := by
+  obtain ⟨U,label,readD,law,hit⟩ := (rows_iff side emit allowed (s e a)).mp cover
+  let copy := fun i => event (s i a) (s i b) (s i c)
+  have old : Realizes E copy := by
+    apply RowSplit.realizes label side emit (fun _ => id) copy readD id (fun _ _ => rfl)
+    · intro u v w z
+      exact (law u v w z).2
+    · intro u v w z
+      obtain ⟨i,ha,hb,hc⟩ := full _ _ _ (law u v w z).1
+      exact ⟨i,by simp only [copy,ha,hb,hc]; rfl⟩
+    · intro i
+      obtain ⟨u,v,w,z,ha,hb,hc⟩ := hit _ _ _ (valid i)
+      rw [ha] at hb
+      exact ⟨u,v,w,z,by simp only [copy,imageRow,hb,hc,ha,id]⟩
+  apply Refine.lift_support copy s e old (fun _ _ _ _ h => h) id (fun _ => id) id
+    (fun _ _ => rfl) (fun _ => rfl) id id (fun _ _ h => h) (fun _ _ h => h)
+    (fun _ => rfl) (fun _ => rfl)
+  intro _ j
+  exact ⟨j,rfl,rfl,rfl⟩
+
+end Figure32a.Compatible
+
+namespace Figure32a.Compatible
+open ProfileTest Node Columns
+variable {A B C V W Z D : Type}
+
+-- Keep one V column per event. The row used for one witness still has
+-- to work on every retained column, including the other witnesses'.
+theorem restrict_columns (side : A → W → Z → B) (emit : B → V → W → C)
+    {n : Nat} (s : Fin n → Assignment (Visible A B C D))
+    (h : Covers side emit (available s)) :
+    ∃ cols : Fin n → V, Covers side (fun y i w => emit y (cols i) w) (available s) := by
+  have hits (i : Fin n) := h (s i a) (s i b) (s i c) ⟨i,rfl,rfl,rfl⟩
+  let r := fun i => Classical.choose (hits i)
+  let good := fun i => (Classical.choose_spec (hits i)).1
+  let witness := fun i => (Classical.choose_spec (hits i)).2
+  let cols := fun i => Classical.choose (witness i)
+  refine ⟨cols,?_⟩
+  rintro l y x ⟨i,hi,hy,hx⟩
+  subst l; subst y; subst x
+  refine ⟨fun j => r i (cols j),⟨?_,?_⟩,i,?_⟩
+  · exact fun j w z => (good i).1 (cols j) w z
+  · exact fun j w j' w' => (good i).2 (cols j) w (cols j') w'
+  · exact Classical.choose_spec (witness i)
+
+-- Two schedules, with three flexible roles and two forced roles.
+inductive Role where
+  | forcedP | forcedQ | first | second | third
+  deriving DecidableEq
+
+def schedule (alt : Bool) (role : Role) (w z : Bool) : Bool :=
+  match role with
+  | .forcedP => false
+  | .forcedQ => true
+  | .first => !w && !z
+  | .second => if alt then w != z else !w && z
+  | .third => if alt then z else w && !z
+
+-- One compatible row can be chosen separately for each desired event.
+theorem binary_recipe {n : Nat} (s : Fin n → Assignment (Visible A Bool C D))
+    (e : Fin n) (alt : Bool) (role : A → Role) (emit : Bool → V → Bool → C)
+    (rows : ∀ i, ∃ r, CompatibleRow (fun l => schedule alt (role l)) emit (available s) r ∧
+      ∃ v w z, r v = s i a ∧ shows (fun l => schedule alt (role l)) emit r v w z (s i b) (s i c)) :
+    Realizes E s := by
+  apply compatible_realizes (fun l => schedule alt (role l)) emit (available s) s e
+    (fun i => ⟨i,rfl,rfl,rfl⟩) (fun _ _ _ h => h)
+  rintro l y x ⟨i,rfl,rfl,rfl⟩
+  exact rows i
+
+end Figure32a.Compatible
