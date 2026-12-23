@@ -6,6 +6,15 @@ os.chdir(root)
 os.environ["PATH"] += os.pathsep + str(P.home()/".elan/bin")
 pin = "leanprover/lean4:v4.33.1"
 proof = P("Figure32a.lean")
+standalone = P("Conjecture3.lean")
+STANDALONE_DECLS = [
+    "Conjecture3.star_realized",
+    "Conjecture3.star_excluded",
+    "Conjecture3.mixed_support",
+    "Conjecture3.supports_incl",
+    "Conjecture3.not_interpB",
+    "Conjecture3.not_interpB_rat",
+]
 
 class Reject(Exception):
     pass
@@ -58,18 +67,57 @@ def audit(tmp, audit_source):
         raise Inconclusive("axiom audit printed %d of %d 'checked with' lines: %s" % (len(lines),len(decls),lines))
     return out.stdout
 
+def validate_standalone(source):
+    # Conservative source policy, including comments: no restricted tokens or # commands.
+    bad = re.search(r"\b(" + "|".join(RESTRICTED) + r")\b", source)
+    if bad:
+        raise Reject("Conjecture3.lean restricted token: " + bad.group())
+    bad = re.search(r"#\S*", source)
+    if bad:
+        raise Reject("Conjecture3.lean restricted command: " + bad.group())
+
+def audit_standalone(tmp):
+    """Audit the standalone Conjecture3.lean declarations after elaboration."""
+    names = ", ".join(f"``{d}" for d in STANDALONE_DECLS)
+    src = (
+        "import Lean\nimport Conjecture3\nopen Lean in\n#eval show MetaM Unit from do\n"
+        "  let allowed : List Name := [``propext, ``Classical.choice, ``Quot.sound]\n"
+        f"  for decl in [{names}] do\n"
+        "    let axs ← Lean.collectAxioms decl\n"
+        "    for ax in axs do\n"
+        "      unless allowed.contains ax do\n"
+        '        throwError "{decl} depends on forbidden axiom {ax}"\n'
+        '    logInfo m!"{decl} checked with {axs}"\n'
+    )
+    target = P(tmp)/"AuditConjecture3.lean"
+    target.write_text(src)
+    out = subprocess.run(["lake","env","lean","-DwarningAsError=true","AuditConjecture3.lean"],cwd=tmp,
+                         stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+    print(out.stdout,end="",flush=True)
+    if out.returncode:
+        raise subprocess.CalledProcessError(out.returncode,out.args,out.stdout)
+    lines = re.findall(r"^(?:AuditConjecture3\.lean:\d+:\d+: )?(?:info: )?(Conjecture3\.\S+) checked with ", out.stdout, re.M)
+    if sorted(lines) != sorted(STANDALONE_DECLS):
+        raise Inconclusive("Conjecture3 axiom audit printed %d of %d 'checked with' lines: %s" % (len(lines),len(STANDALONE_DECLS),lines))
+
 def check():
     if P("lean-toolchain").read_text().strip() != pin:
         raise Reject("toolchain pin changed")
     files = {p for p in P(".").rglob("*.lean") if p.parts[0] not in (".lake",".git")}
-    if files != {proof, P("ci/Audit.lean")}:
+    expected = {proof, P("ci/Audit.lean")} | ({standalone} if standalone.exists() else set())
+    if files != expected:
         raise Reject("unregistered or missing Lean files: " + str(files))
     validate(proof.read_text())
+    if standalone.exists():
+        validate_standalone(standalone.read_text())
     audit_source = P("ci/Audit.lean").read_text()
     audit_decls(audit_source)
     with tempfile.TemporaryDirectory() as tmp:
         # Audit.lean is written only after every step that elaborates the proof.
-        for f in [proof, P("lean-toolchain"), P("lakefile.toml"), P("lake-manifest.json")]:
+        copy_list = [proof, P("lean-toolchain"), P("lakefile.toml"), P("lake-manifest.json")]
+        if standalone.exists():
+            copy_list.append(standalone)
+        for f in copy_list:
             shutil.copyfile(f, P(tmp)/f.name)
         def run(*args):
             subprocess.run(args,cwd=tmp,check=True)
@@ -78,6 +126,11 @@ def check():
         run("lake","env","lean","-DwarningAsError=true",proof.name)
         audit(tmp, audit_source)
         run("lake","env","leanchecker","--verbose","Figure32a")
+        if standalone.exists():
+            run("lake","build","Conjecture3")
+            run("lake","env","lean","-DwarningAsError=true",standalone.name)
+            audit_standalone(tmp)
+            run("lake","env","leanchecker","--verbose","Conjecture3")
 
 if __name__ == "__main__":
     result = {"verdict":"accepted","reason":"Lean, axiom audit and kernel replay passed"}

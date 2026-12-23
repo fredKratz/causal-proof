@@ -3,3 +3,6 @@ defaultTargets = ["Figure32a"]
 
 [[lean_lib]]
 name = "Figure32a"
+
+[[lean_lib]]
+name = "Conjecture3"
