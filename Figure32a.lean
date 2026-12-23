@@ -7607,3 +7607,140 @@ theorem realizes {A U V W C : Type} {row : U → V → A} {emit : Bool → V →
     exact ⟨u,v,w,z,e⟩
 
 end Figure32a.GrowingZ
+
+namespace Figure32a.OneForced
+open ProfileTest Node Mixed Classical
+variable {X : Node → Type} {n : Nat} (s : Fin n → Assignment X)
+
+-- No B value used by the label of m is the only B value of some label.
+def Loose (m : Fin n) : Prop :=
+  ∀ k, s k a = s m a → ∀ i, ¬ forced s i (s k b)
+
+-- One plan. Every label gets one event, the requested label gets the request,
+-- and no other label sits at the B value given to m.
+theorem plan (m w : Fin n) (h : Loose s m) :
+    ∃ q : X a → Fin n, (∀ i, s (q (s i a)) a = s i a) ∧ q (s w a) = w ∧
+      ∀ i, s i a ≠ s m a → s (q (s i a)) b ≠ s (q (s m a)) b := by
+  have away (k : Fin n) (hk : s k a = s m a) (i : Fin n) :
+      ∃ j, s j a = s i a ∧ s j b ≠ s k b := by
+    apply Classical.byContradiction
+    intro none
+    exact h k hk i (fun j hj => Classical.byContradiction fun ne => none ⟨j,hj,ne⟩)
+  have base : ∃ k, s k a = s m a ∧ (s w a = s m a → k = w) ∧
+      (s w a ≠ s m a → s w b ≠ s k b) := by
+    by_cases e : s w a = s m a
+    · exact ⟨w,e,fun _ => rfl,fun ne => absurd e ne⟩
+    · obtain ⟨j,hj,ne⟩ := away m rfl m
+      by_cases f : s w b = s m b
+      · exact ⟨j,hj,fun x => absurd x e,fun _ x => ne (x.symm.trans f)⟩
+      · exact ⟨m,rfl,fun x => absurd x e,fun _ => f⟩
+  obtain ⟨k,ka,kw,kb⟩ := base
+  have each (v : X a) : ∃ j, (∀ i, s i a = v → s j a = v) ∧ (v = s w a → j = w) ∧
+      (v = s m a → j = k) ∧ (∀ i, s i a = v → v ≠ s m a → s j b ≠ s k b) := by
+    by_cases e : v = s m a
+    · exact ⟨k,fun _ _ => ka.trans e.symm,fun x => kw (x.symm.trans e),fun _ => rfl,
+        fun _ _ ne => absurd e ne⟩
+    by_cases f : v = s w a
+    · exact ⟨w,fun _ _ => f.symm,fun _ => rfl,fun x => absurd x e,
+        fun _ _ _ => kb (fun x => e (f.trans x))⟩
+    by_cases g : ∃ i, s i a = v
+    · obtain ⟨i,hi⟩ := g
+      obtain ⟨j,ja,jb⟩ := away k ka i
+      exact ⟨j,fun _ _ => ja.trans hi,fun x => absurd x f,fun x => absurd x e,fun _ _ _ => jb⟩
+    · exact ⟨w,fun i hi => absurd ⟨i,hi⟩ g,fun _ => rfl,fun x => absurd x e,
+        fun i hi => absurd ⟨i,hi⟩ g⟩
+  let q := fun v => choose (each v)
+  have hq (v) := choose_spec (each v)
+  refine ⟨q,fun i => (hq _).1 i rfl,(hq _).2.1 rfl,?_⟩
+  intro i ne
+  have hm : q (s m a) = k := (hq _).2.2.1 rfl
+  rw [hm]
+  exact (hq _).2.2.2 i rfl ne
+
+-- A shows the common label of row and column, and the label of m otherwise.
+theorem loose_test (m : Fin n) (h : Loose s m) : Test G32 s := by
+  let q := fun w => choose (plan s m w h)
+  have hq (w) := choose_spec (plan s m w h)
+  let lab := fun u v : Fin n => if s u a = s v a then u else m
+  let out := fun t : Fin 3 → Fin n => q (t 2) (s (lab (t 0) (t 1)) a)
+  have hout (t) : s (out t) a = s (lab (t 0) (t 1)) a := (hq _).1 _
+  -- Two labels, one of them that of m, are told apart by B under a single plan.
+  have tell (w x i j : Fin n) (hi : s i a = s x a ∨ s i a = s m a)
+      (hj : s j a = s x a ∨ s j a = s m a)
+      (same : s (q w (s i a)) b = s (q w (s j a)) b) : q w (s i a) = q w (s j a) := by
+    by_cases e : s i a = s j a
+    · rw [e]
+    · by_cases im : s i a = s m a
+      · have jm : s j a ≠ s m a := fun x => e (im.trans x.symm)
+        rw [im] at same
+        exact absurd same.symm ((hq w).2.2 j jm)
+      · by_cases jm : s j a = s m a
+        · rw [jm] at same
+          exact absurd same ((hq w).2.2 i im)
+        · exact absurd ((hi.resolve_right im).trans (hj.resolve_right jm).symm) e
+  have row (u v) : s (lab u v) a = s u a ∨ s (lab u v) a = s m a := by
+    by_cases e : s u a = s v a
+    · exact Or.inl (by simp only [lab,if_pos e])
+    · exact Or.inr (by simp only [lab,if_neg e])
+  have col (u v) : s (lab u v) a = s v a ∨ s (lab u v) a = s m a := by
+    by_cases e : s u a = s v a
+    · exact Or.inl (by simp only [lab,if_pos e]; exact e)
+    · exact Or.inr (by simp only [lab,if_neg e])
+  refine ⟨out,?_,?_⟩
+  · intro e
+    have : lab e e = e := by simp [lab]
+    show s (q e (s (lab e e) a)) = s e
+    rw [this]
+    exact congrArg s (hq e).2.1
+  · intro i t u hl hp
+    cases i with
+    | a =>
+      rw [hout,hout,hl 0 (Or.inl rfl),hl 1 (Or.inr rfl)]
+    | b =>
+      have ha := hp a rfl
+      rw [hout,hout] at ha
+      show s (q (t 2) _) b = s (q (u 2) _) b
+      rw [hl 2 rfl,ha]
+    | c =>
+      have hb : s (q (t 2) _) b = s (q (u 2) _) b := hp b rfl
+      rw [hl 2 (Or.inr rfl)] at hb
+      have cv := col (t 0) (t 1)
+      rw [hl 1 (Or.inl rfl)] at cv
+      show s (q (t 2) _) c = s (q (u 2) _) c
+      rw [hl 2 (Or.inr rfl)]
+      rw [hl 1 (Or.inl rfl)] at hb ⊢
+      rw [tell (u 2) (u 1) _ _ cv (col (u 0) (u 1)) hb]
+    | d =>
+      have hb : s (q (t 2) _) b = s (q (u 2) _) b := hp b (Or.inl rfl)
+      rw [hl 2 (Or.inr rfl)] at hb
+      have cv := row (t 0) (t 1)
+      rw [hl 0 (Or.inl rfl)] at cv
+      show s (q (t 2) _) d = s (q (u 2) _) d
+      rw [hl 2 (Or.inr rfl)]
+      rw [hl 0 (Or.inl rfl)] at hb ⊢
+      rw [tell (u 2) (u 0) _ _ cv (row (u 0) (u 1)) hb]
+
+theorem loose_realizes (m : Fin n) (h : Loose s m) : Realizes G32 s :=
+  ofTest G32 s m (loose_test s m h)
+
+-- At most one B value is the only B value of some label. No bound on any alphabet.
+theorem one_forced (e : Fin n)
+    (one : ∀ i j, forced s i (s i b) → forced s j (s j b) → s i b = s j b) :
+    Realizes G32 s := by
+  by_cases f : ∃ i, forced s i (s i b)
+  case neg =>
+    apply loose_realizes s e
+    intro k _ i hi
+    have eq := hi i rfl
+    exact f ⟨i,by rw [eq]; exact hi⟩
+  obtain ⟨i,hi⟩ := f
+  by_cases all : ∀ j, ∃ k, s k a = s j a ∧ s k b = s i b
+  · exact chain e_to_f f_to_g X n e s (commonB_realize s e (s i b) all)
+  · obtain ⟨m,hm⟩ := Classical.not_forall.mp all
+    apply loose_realizes s m
+    intro k hk j hj
+    have eq := hj j rfl
+    have : s j b = s i b := one j i (by rw [eq]; exact hj) hi
+    exact hm ⟨k,hk,eq.symm.trans this⟩
+
+end Figure32a.OneForced
