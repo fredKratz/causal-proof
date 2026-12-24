@@ -9442,3 +9442,703 @@ theorem hard_realizes : Realizes G32 (ofList hard) := by
   · unfold flex Public forced; decide +kernel
 
 end Figure32a.PanelGCases.Examples
+
+/-! Theorems G and S for claim C17, from one table in which every row may show a stand-in
+label in the columns that emit a private value at the home side `o`. -/
+
+namespace Figure32a.PanelGCases
+open ProfileTest Node Mixed Color Columns Classical
+variable {X : Node → Type} {n : Nat} (s : Fin n → Assignment X)
+
+/-- An observed side other than `o` at which every value is public. -/
+def Full (o y : X b) : Prop := y ≠ o ∧ (∃ i, s i b = y) ∧ ∀ i, s i b = y → Public s y (s i c)
+
+/-- Away from `o`, the label of `u` has every value that `vec` fixes at a side it uses. -/
+def Admits (o : X b) (vec : X b → Option (X c)) (u : Fin n) : Prop :=
+  ∀ y x, y ≠ o → Uses s u y → vec y = some x → available s (s u a) y x
+
+/-- The rows in which a private column shows a stand-in: rows of flexible labels that use `o`
+and accept the column, and rows of forced events if the column fixes nothing. -/
+def Shows (o : X b) (vec : X b → Option (X c)) (u : Fin n) : Prop :=
+  (flex s u ∧ Uses s u o ∧ Admits s o vec u) ∨ (¬ flex s u ∧ ∀ y, y ≠ o → vec y = none)
+
+/-- Private columns. Column `j` fixes public values away from `o` by `vec j` and emits the
+private value `em w j` at `o` under the plan of the event `w`. Row `u` shows `hold u j`. -/
+structure StandIns (o : X b) (J : Type) (vec : J → X b → Option (X c))
+    (em : Fin n → J → X c) (hold : Fin n → J → Fin n) : Prop where
+  pub : ∀ j y x, y ≠ o → vec j y = some x → Public s y x
+  full : ∀ j y, Full s o y → ∃ x, vec j y = some x
+  flexible : ∀ j u, Shows s o (vec j) u → flex s (hold u j)
+  home : ∀ w j u, Shows s o (vec j) u →
+    available s (s (hold u j) a) o (em w j) ∧ ¬ Public s o (em w j)
+  admits : ∀ j u, Shows s o (vec j) u → Admits s o (vec j) (hold u j)
+  star : ∀ j u y, Shows s o (vec j) u → y ≠ o → vec j y = none → (∃ f, forced s f y) →
+    Uses s (hold u j) y → PrivAt s y (hold u j)
+  one : ∀ w u j j', Shows s o (vec j) u → Shows s o (vec j') u → em w j = em w j' →
+    s (hold u j) a = s (hold u j') a
+  homeHit : ∀ w, flex s w → s w b = o → ¬ Public s o (s w c) →
+    ∃ j, Shows s o (vec j) w ∧ s (hold w j) a = s w a ∧ em w j = s w c
+  awayHit : ∀ w, flex s w → s w b ≠ o → Uses s w o →
+    (∀ x, available s (s w a) o x → ¬ Public s o x) →
+    ∃ j, Shows s o (vec j) w ∧ s (hold w j) a = s w a ∧
+      (vec j (s w b) = some (s w c) ∨ (vec j (s w b) = none ∧ ¬ Public s (s w b) (s w c)))
+
+inductive StandCol (o : X b) (J : Type) where
+  | pub (i : Fin n) (t : X c) (h : Public s o t)
+  | priv (j : J)
+
+/-- Stand-in theorem. By default a flexible label sits at `o`, or at a side with only public
+values if it does not use `o`; a plan moves only the requested label. No bound on any
+alphabet or on the number of labels. -/
+theorem stand_ins (e : Fin n) (o : X b) (fo : ∃ f, forced s f o)
+    (default : ∀ i, flex s i → Uses s i o ∨ ∃ y, Full s o y ∧ Uses s i y)
+    {J : Type} {vec : J → X b → Option (X c)} {em : Fin n → J → X c}
+    {hold : Fin n → J → Fin n} (H : StandIns s o J vec em hold) : Realizes G32 s := by
+  obtain ⟨t0,ht0⟩ : ∃ t, Public s o t := fo.elim fun f hf => ⟨s f c,f,hf,rfl⟩
+  -- Plans.
+  have pl (w : Fin n) : ∃ side : X a → X b,
+      (∀ i, ∃ j, s j a = s i a ∧ s j b = side (s i a)) ∧ side (s w a) = s w b ∧
+      ∀ i, flex s i → s i a ≠ s w a → side (s i a) = o ∨
+        (¬ Uses s i o ∧ Full s o (side (s i a))) := by
+    have each (v : X a) : ∃ y, (∀ i, s i a = v → ∃ j, s j a = v ∧ s j b = y) ∧
+        (v = s w a → y = s w b) ∧ (∀ i, s i a = v → flex s i → v ≠ s w a → y = o ∨
+          (¬ Uses s i o ∧ Full s o y)) := by
+      by_cases ew : v = s w a
+      · exact ⟨s w b,fun _ _ => ⟨w,ew.symm,rfl⟩,fun _ => rfl,fun _ _ _ ne => absurd ew ne⟩
+      by_cases f : ∃ i, s i a = v ∧ flex s i
+      · obtain ⟨i,rfl,fi⟩ := f
+        by_cases u : Uses s i o
+        · exact ⟨o,fun _ _ => u,fun x => absurd x ew,fun _ _ _ _ => Or.inl rfl⟩
+        · obtain ⟨y,hy,uy⟩ := (default i fi).resolve_left u
+          refine ⟨y,fun _ _ => uy,fun x => absurd x ew,fun k hk _ _ => Or.inr ⟨?_,hy⟩⟩
+          exact fun ⟨j,ja,jb⟩ => u ⟨j,ja.trans hk,jb⟩
+      by_cases g : ∃ i, s i a = v
+      · obtain ⟨i,hi⟩ := g
+        exact ⟨s i b,fun _ _ => ⟨i,hi,rfl⟩,fun x => absurd x ew,
+          fun k hk fk _ => absurd ⟨k,hk,fk⟩ f⟩
+      · exact ⟨o,fun i hi => absurd ⟨i,hi⟩ g,fun x => absurd x ew,fun _ _ _ _ => Or.inl rfl⟩
+    have hq (v) := choose_spec (each v)
+    exact ⟨fun v => choose (each v),fun i => (hq _).1 i rfl,(hq _).2.1 rfl,
+      fun i fi ne => (hq _).2.2 i rfl fi ne⟩
+  let side := fun w => choose (pl w)
+  have hs (w) : (∀ i, ∃ j, s j a = s i a ∧ s j b = side w (s i a)) ∧ side w (s w a) = s w b ∧
+      ∀ i, flex s i → s i a ≠ s w a → side w (s i a) = o ∨
+        (¬ Uses s i o ∧ Full s o (side w (s i a))) := choose_spec (pl w)
+  -- What the moved label emits at a side the column leaves free.
+  have es (w : Fin n) : ∃ x, available s (s w a) (s w b) x ∧
+      (¬ Public s (s w b) (s w c) → x = s w c) ∧
+      (PrivAt s (s w b) w → ¬ Public s (s w b) x) := by
+    by_cases p : Public s (s w b) (s w c)
+    · by_cases q : PrivAt s (s w b) w
+      · obtain ⟨j,ja,jb,jp⟩ := q
+        exact ⟨s j c,⟨j,ja,jb,rfl⟩,fun x => absurd p x,fun _ => jp⟩
+      · exact ⟨s w c,⟨w,rfl,rfl,rfl⟩,fun _ => rfl,fun x => absurd x q⟩
+    · exact ⟨s w c,⟨w,rfl,rfl,rfl⟩,fun _ => rfl,fun _ => p⟩
+  let st := fun w => choose (es w)
+  have hst (w) : available s (s w a) (s w b) (st w) ∧
+      (¬ Public s (s w b) (s w c) → st w = s w c) ∧
+      (PrivAt s (s w b) w → ¬ Public s (s w b) (st w)) := choose_spec (es w)
+  let fill := fun (y : X b) (x : X c) =>
+    if h : Public s y x then s (choose h) a else s e a
+  have hfill (y x) (h : Public s y x) : ∃ f, fill y x = s f a ∧ forced s f y ∧ s f c = x := by
+    simp only [fill,dif_pos h]
+    exact ⟨_,rfl,choose_spec h⟩
+  have fillSide (w y x) (h : Public s y x) : side w (fill y x) = y ∧ available s (fill y x) y x := by
+    obtain ⟨f,ef,hf,hc⟩ := hfill y x h
+    obtain ⟨j,ja,jb⟩ := (hs w).1 f
+    rw [ef]
+    exact ⟨jb.symm.trans (hf j ja),f,rfl,hf f rfl,hc⟩
+  -- A public column fixes the value of its event, and a public value at every full side.
+  have ev (i : Fin n) (y : X b) : ∃ r : Option (X c), (∀ x, r = some x → Public s y x ∧
+        (Uses s i y → available s (s i a) y x)) ∧
+      (Full s o y → ∃ x, r = some x) ∧
+      (y = s i b → Public s y (s i c) → r = some (s i c)) ∧
+      (y = s i b → ¬ Public s y (s i c) → r = none) := by
+    by_cases h : y = s i b
+    · by_cases p : Public s y (s i c)
+      · refine ⟨some (s i c),fun x hx => ?_,fun _ => ⟨_,rfl⟩,fun _ _ => rfl,fun _ q => absurd p q⟩
+        cases hx
+        exact ⟨p,fun _ => ⟨i,rfl,h.symm,rfl⟩⟩
+      · exact ⟨none,fun x hx => (by cases hx),fun f => absurd (f.2.2 i h.symm) p,
+          fun _ q => absurd q p,fun _ _ => rfl⟩
+    · by_cases f : Full s o y
+      · have : ∃ j, s j b = y ∧ (Uses s i y → s j a = s i a) := by
+          by_cases u : Uses s i y
+          · obtain ⟨j,ja,jb⟩ := u
+            exact ⟨j,jb,fun _ => ja⟩
+          · obtain ⟨j,jb⟩ := f.2.1
+            exact ⟨j,jb,fun x => absurd x u⟩
+        obtain ⟨j,jb,ja⟩ := this
+        refine ⟨some (s j c),fun x hx => ?_,fun _ => ⟨_,rfl⟩,fun x => absurd x h,
+          fun x => absurd x h⟩
+        cases hx
+        exact ⟨f.2.2 j jb,fun u => ⟨j,ja u,jb,rfl⟩⟩
+      · exact ⟨none,fun x hx => (by cases hx),fun x => absurd x f,fun x => absurd x h,
+          fun x => absurd x h⟩
+  let vp := fun i y => choose (ev i y)
+  have hvp (i y) := choose_spec (ev i y)
+  let V := fun (col : StandCol s o J) => match col with
+    | .pub i _ _ => vp i
+    | .priv j => vec j
+  have Vpub (col y x) (ne : y ≠ o) (h : V col y = some x) : Public s y x := by
+    cases col with
+    | pub i t ht => exact ((hvp i y).1 x h).1
+    | priv j => exact H.pub j y x ne h
+  have Vfull (col y) (h : Full s o y) : ∃ x, V col y = some x := by
+    cases col with
+    | pub i t ht => exact (hvp i y).2.1 h
+    | priv j => exact H.full j y h
+  let Rej := fun (u : Fin n) (col : StandCol s o J) (p : X b × X c) =>
+    p.1 ≠ o ∧ Uses s u p.1 ∧ V col p.1 = some p.2 ∧ ¬ available s (s u a) p.1 p.2
+  let same := fun (u : Fin n) (y : X b) (x : X c) =>
+    if y = s u b ∧ x = s u c then s u a else fill y x
+  let flexCell := fun (u : Fin n) (col : StandCol s o J) =>
+    match col with
+    | .pub _ t _ => if Uses s u o ∧ ¬ available s (s u a) o t then fill o t else s u a
+    | .priv j => if Uses s u o then s (hold u j) a else s u a
+  let forcedCell := fun (u : Fin n) (col : StandCol s o J) =>
+    match col with
+    | .pub _ t _ => same u o t
+    | .priv j => if h : ∃ p : X b × X c, p.1 ≠ o ∧ vec j p.1 = some p.2 then
+        same u (choose h).1 (choose h).2 else s (hold u j) a
+  let cell := fun (u : Fin n) (col : StandCol s o J) =>
+    if flex s u then
+      if h : ∃ p, Rej u col p then fill (choose h).1 (choose h).2 else flexCell u col
+    else
+      if h : ∃ x, s u b ≠ o ∧ V col (s u b) = some x then same u (s u b) (choose h)
+      else forcedCell u col
+  let out := fun (w : Fin n) (y : X b) (col : StandCol s o J) =>
+    if y = o then (match col with
+      | .pub _ t _ => t
+      | .priv j => em w j) else (V col y).getD (st w)
+  have outAt (w y col x) (ne : y ≠ o) (h : V col y = some x) : out w y col = x := by
+    simp only [out,if_neg ne,h,Option.getD_some]
+  have outFree (w y col) (ne : y ≠ o) (h : V col y = none) : out w y col = st w := by
+    simp only [out,if_neg ne,h,Option.getD_none]
+  -- A flexible label away from o is the requested one, or sits at a full side.
+  have away (w i : Fin n) (fi : flex s i) (ne : side w (s i a) ≠ o) :
+      s i a = s w a ∨ (¬ Uses s i o ∧ Full s o (side w (s i a))) := by
+    by_cases x : s i a = s w a
+    · exact Or.inl x
+    · exact Or.inr (((hs w).2.2 i fi x).resolve_left ne)
+  -- Output for a flexible label away from o in a column that it admits.
+  have moved (w i : Fin n) (col) (fi : flex s i) (ad : Admits s o (V col) i)
+      (ne : side w (s i a) ≠ o) :
+      available s (s i a) (side w (s i a)) (out w (side w (s i a)) col) := by
+    cases hv : V col (side w (s i a)) with
+    | some x => rw [outAt w _ col x ne hv]; exact ad _ x ne ((hs w).1 i) hv
+    | none =>
+      rw [outFree w _ col ne hv]
+      rcases away w i fi ne with h | ⟨_,h⟩
+      · rw [h,(hs w).2.1]; exact (hst w).1
+      · obtain ⟨x,hx⟩ := Vfull col _ h
+        rw [hv] at hx; cases hx
+  -- A stand-in in a private column.
+  let Held := fun (w u : Fin n) (l : X a) (y : X b) (x : X c) => ∃ j, Shows s o (vec j) u ∧
+    l = s (hold u j) a ∧ ((y = o ∧ x = em w j) ∨
+      (y ≠ o ∧ l = s w a ∧ (Public s y x → vec j y = some x)))
+  have held (w u j) (sh : Shows s o (vec j) u) :
+      let l := s (hold u j) a; let y := side w l; let x := out w y (.priv j)
+      available s l y x ∧ Held w u l y x := by
+    intro l y x
+    by_cases eo : y = o
+    · have hx : x = em w j := by simp only [x,out,if_pos eo]
+      refine ⟨?_,j,sh,rfl,Or.inl ⟨eo,hx⟩⟩
+      rw [hx,eo]; exact (H.home w j u sh).1
+    · have fh := H.flexible j u sh
+      have useo : Uses s (hold u j) o := by
+        obtain ⟨r,ra,rb,_⟩ := (H.home w j u sh).1
+        exact ⟨r,ra,rb⟩
+      have lw : l = s w a := (away w _ fh eo).resolve_right fun h => h.1 useo
+      refine ⟨moved w _ (.priv j) fh (H.admits j u sh) eo,j,sh,rfl,Or.inr ⟨eo,lw,?_⟩⟩
+      intro p
+      cases hv : vec j y with
+      | some z => rw [show x = z from outAt w y (.priv j) z eo hv]
+      | none =>
+        have hx : x = st w := outFree w y (.priv j) eo hv
+        have yw : y = s w b := by simp only [y,lw]; exact (hs w).2.1
+        obtain ⟨r,ra,rb,rp⟩ := H.star j u y sh eo hv (p.imp fun _ q => q.1) ((hs w).1 _)
+        refine absurd ?_ ((hst w).2.2 ⟨r,ra.trans lw,rb.trans yw,by rw [← yw]; exact rp⟩)
+        rw [← hx,← yw]; exact p
+  let Entry := fun (w u : Fin n) (l : X a) (y : X b) (x : X c) => available s l y x ∧
+    ((l = s u a ∧ (y = o → Public s o x)) ∨ (Uses s u o ∧ Held w u l y x) ∨
+      (l = fill y x ∧ Public s y x ∧ Uses s u y ∧ ¬ available s (s u a) y x))
+  have rowFlex (w u) (fu : flex s u) (col) :
+      Entry w u (cell u col) (side w (cell u col)) (out w (side w (cell u col)) col) := by
+    by_cases r : ∃ p, Rej u col p
+    · have ce : cell u col = fill (choose r).1 (choose r).2 := by
+        simp only [cell,if_pos fu,dif_pos r]
+      obtain ⟨h1,h2,h3,h4⟩ := choose_spec r
+      have pub := Vpub col _ _ h1 h3
+      have hf := fillSide w _ _ pub
+      rw [ce,hf.1,outAt w _ col _ h1 h3]
+      exact ⟨hf.2,Or.inr (Or.inr ⟨rfl,pub,h2,h4⟩)⟩
+    have ad : Admits s o (V col) u := fun y x ne uy hv =>
+      Classical.byContradiction fun na => r ⟨(y,x),ne,uy,hv,na⟩
+    have ce : cell u col = flexCell u col := by simp only [cell,if_pos fu,dif_neg r]
+    rw [ce]
+    have self (hc : flexCell u col = s u a)
+        (ho : side w (s u a) = o → available s (s u a) o (out w o col) ∧
+          Public s o (out w o col)) :
+        Entry w u (flexCell u col) (side w (flexCell u col))
+          (out w (side w (flexCell u col)) col) := by
+      rw [hc]
+      by_cases eo : side w (s u a) = o
+      · rw [eo]; exact ⟨(ho eo).1,Or.inl ⟨rfl,fun _ => (ho eo).2⟩⟩
+      · exact ⟨moved w u col fu ad eo,Or.inl ⟨rfl,fun x => absurd x eo⟩⟩
+    have usesO (eo : side w (s u a) = o) : Uses s u o := by
+      obtain ⟨j,ja,jb⟩ := (hs w).1 u
+      exact ⟨j,ja,jb.trans eo⟩
+    cases col with
+    | pub i t ht =>
+      by_cases q : Uses s u o ∧ ¬ available s (s u a) o t
+      · have hc : flexCell u (.pub i t ht) = fill o t := by simp only [flexCell,if_pos q]
+        have hf := fillSide w _ _ ht
+        rw [hc,hf.1]
+        have ho : out w o (.pub i t ht) = t := by simp only [out,if_pos]
+        rw [ho]
+        exact ⟨hf.2,Or.inr (Or.inr ⟨rfl,ht,q.1,q.2⟩)⟩
+      · apply self (by simp only [flexCell,if_neg q])
+        intro eo
+        have ho : out w o (.pub i t ht) = t := by simp only [out,if_pos]
+        rw [ho]
+        exact ⟨Classical.byContradiction fun na => q ⟨usesO eo,na⟩,ht⟩
+    | priv j =>
+      by_cases q : Uses s u o
+      · have hc : flexCell u (.priv j) = s (hold u j) a := by simp only [flexCell,if_pos q]
+        rw [hc]
+        have h := held w u j (Or.inl ⟨fu,q,ad⟩)
+        exact ⟨h.1,Or.inr (Or.inl ⟨q,h.2⟩)⟩
+      · exact self (by simp only [flexCell,if_neg q]) fun eo => absurd (usesO eo) q
+  have hsame (w u) (fu : forced s u (s u b)) (y x) (pub : Public s y x) :
+      side w (same u y x) = y ∧ available s (same u y x) y x := by
+    simp only [same]
+    split
+    · next h =>
+      obtain ⟨j,ja,jb⟩ := (hs w).1 u
+      rw [h.1,h.2]; exact ⟨jb.symm.trans (fu j ja),u,rfl,rfl,rfl⟩
+    · exact fillSide w _ _ pub
+  let EntryF := fun (w u : Fin n) (l : X a) (y : X b) (x : X c) => available s l y x ∧
+    ((Public s y x ∧ l = same u y x) ∨ (¬ Public s y x ∧ Held w u l y x))
+  have rowForced (w u) (nf : ¬ flex s u) (col) :
+      EntryF w u (cell u col) (side w (cell u col)) (out w (side w (cell u col)) col) := by
+    have fu : forced s u (s u b) := Classical.not_not.mp nf
+    have put (y x) (hc : cell u col = same u y x) (p : Public s y x) (ho : out w y col = x) :
+        EntryF w u (cell u col) (side w (cell u col)) (out w (side w (cell u col)) col) := by
+      have hx := hsame w u fu y x p
+      rw [hc,hx.1,ho]
+      exact ⟨hx.2,Or.inl ⟨p,rfl⟩⟩
+    by_cases r : ∃ x, s u b ≠ o ∧ V col (s u b) = some x
+    · obtain ⟨h1,h2⟩ := choose_spec r
+      exact put _ _ (by simp only [cell,if_neg nf,dif_pos r]) (Vpub col _ _ h1 h2)
+        (outAt w _ col _ h1 h2)
+    have ce : cell u col = forcedCell u col := by simp only [cell,if_neg nf,dif_neg r]
+    cases col with
+    | pub i t ht => exact put o t ce ht (by simp only [out,if_pos])
+    | priv j =>
+      by_cases q : ∃ p : X b × X c, p.1 ≠ o ∧ vec j p.1 = some p.2
+      · obtain ⟨h1,h2⟩ := choose_spec q
+        exact put _ _ (by rw [ce]; simp only [forcedCell,dif_pos q]) (H.pub j _ _ h1 h2)
+          (outAt w _ (.priv j) _ h1 h2)
+      · have bare : ∀ y, y ≠ o → vec j y = none := by
+          intro y ne
+          cases hv : vec j y with
+          | none => rfl
+          | some x => exact absurd ⟨(y,x),ne,hv⟩ q
+        have sh : Shows s o (vec j) u := Or.inr ⟨nf,bare⟩
+        have hc : cell u (.priv j) = s (hold u j) a := by
+          rw [ce]; simp only [forcedCell,dif_neg q]
+        have h := held w u j sh
+        rw [hc]
+        refine ⟨h.1,Or.inr ⟨fun p => ?_,h.2⟩⟩
+        by_cases eo : side w (s (hold u j) a) = o
+        · have ho : out w o (.priv j) = em w j := by simp only [out,if_pos]
+          rw [eo,ho] at p
+          exact (H.home w j u sh).2 p
+        · have fh := H.flexible j u sh
+          have useo : Uses s (hold u j) o := by
+            obtain ⟨r,ra,rb,_⟩ := (H.home w j u sh).1
+            exact ⟨r,ra,rb⟩
+          have lw := (away w _ fh eo).resolve_right fun h => h.1 useo
+          have hx : out w (side w (s (hold u j) a)) (.priv j) = st w :=
+            outFree w _ (.priv j) eo (bare _ eo)
+          obtain ⟨r,ra,rb,rp⟩ :=
+            H.star j u _ sh eo (bare _ eo) (p.imp fun _ q => q.1) ((hs w).1 _)
+          rw [hx] at p
+          rw [lw,(hs w).2.1] at p rb rp
+          exact absurd p ((hst w).2.2 ⟨r,ra.trans lw,rb,rp⟩)
+  have heldOne (w u l l' y x) (h : Held w u l y x) (h' : Held w u l' y x) : l = l' := by
+    obtain ⟨j,sh,hl,k⟩ := h
+    obtain ⟨j',sh',hl',k'⟩ := h'
+    rcases k with ⟨eo,k⟩ | ⟨ne,k,_⟩ <;> rcases k' with ⟨eo',k'⟩ | ⟨ne',k',_⟩
+    · rw [hl,hl']; exact H.one w u j j' sh sh' (k.symm.trans k')
+    · exact absurd eo ne'
+    · exact absurd eo' ne
+    · exact k.trans k'.symm
+  apply table_realizes s e cell side out
+  · intro w u col
+    by_cases fu : flex s u
+    · exact (rowFlex w u fu col).1
+    · exact (rowForced w u fu col).1
+  · intro w u col col' eb ec
+    by_cases fu : flex s u
+    · have h1 := rowFlex w u fu col
+      have h2 := rowFlex w u fu col'
+      rw [← ec,← eb] at h2
+      have selfHeld (l l' y x) (hy : side w l = y) (hl : l = s u a) (hp : y = o → Public s o x)
+          (uo : Uses s u o) (h : Held w u l' y x) : l = l' := by
+        obtain ⟨j,sh,hl',⟨eo,k⟩ | ⟨ne,k,_⟩⟩ := h
+        · have p := hp eo
+          rw [k] at p
+          exact absurd p (H.home w j u sh).2
+        · rw [k,hl]
+          rw [hl] at hy
+          exact (away w u fu (by rw [hy]; exact ne)).resolve_right fun h => h.1 uo
+      have heldFill (l y x) (h : Held w u l y x) (p : Public s y x) (uy : Uses s u y)
+          (na : ¬ available s (s u a) y x) : False := by
+        obtain ⟨j,sh,_,⟨eo,k⟩ | ⟨ne,_,k⟩⟩ := h
+        · rw [eo,k] at p; exact (H.home w j u sh).2 p
+        · rcases sh with ⟨_,_,ad⟩ | ⟨nf,_⟩
+          · exact na (ad y x ne uy (k p))
+          · exact nf fu
+      have key (l l' y x) (h : Entry w u l y x) (h' : Entry w u l' y x)
+          (hy : side w l = y) (hy' : side w l' = y) : l = l' := by
+        obtain ⟨av,⟨h,hp⟩ | ⟨uo,h⟩ | ⟨h,p,uy,na⟩⟩ := h <;>
+          obtain ⟨av',⟨h',hp'⟩ | ⟨uo',h'⟩ | ⟨h',p',uy',na'⟩⟩ := h'
+        · exact h.trans h'.symm
+        · exact selfHeld _ _ _ _ hy h hp uo' h'
+        · rw [h] at av; exact absurd av na'
+        · exact (selfHeld _ _ _ _ hy' h' hp' uo h).symm
+        · exact heldOne w u _ _ _ _ h h'
+        · exact (heldFill _ _ _ h p' uy' na').elim
+        · rw [h'] at av'; exact absurd av' na
+        · exact (heldFill _ _ _ h' p uy na).elim
+        · exact h.trans h'.symm
+      exact key _ _ _ _ h1 h2 rfl eb.symm
+    · have h1 := (rowForced w u fu col).2
+      have h2 := (rowForced w u fu col').2
+      rw [← ec,← eb] at h2
+      rcases h1 with ⟨p,h⟩ | ⟨p,h⟩ <;> rcases h2 with ⟨p',h'⟩ | ⟨p',h'⟩
+      · exact h.trans h'.symm
+      · exact absurd p p'
+      · exact absurd p' p
+      · exact heldOne w u _ _ _ _ h h'
+  · intro k
+    by_cases fk : flex s k
+    · -- In a public column of k with an accepted value at o, row k shows k.
+      have pubHit (t) (ht : Public s o t) (av : Uses s k o → available s (s k a) o t)
+          (h : s k b = o → t = s k c) :
+          ∃ w u col, cell u col = s k a ∧ side w (s k a) = s k b ∧ out w (s k b) col = s k c := by
+        have no : ¬ ∃ p, Rej k (.pub k t ht) p := fun ⟨p,_,h2,h3,h4⟩ =>
+          h4 (((hvp k p.1).1 p.2 h3).2 h2)
+        have q : ¬ (Uses s k o ∧ ¬ available s (s k a) o t) := fun x => x.2 (av x.1)
+        refine ⟨k,k,.pub k t ht,by simp only [cell,if_pos fk,dif_neg no,flexCell,if_neg q],
+          (hs k).2.1,?_⟩
+        by_cases eo : s k b = o
+        · rw [← h eo]; simp only [out,if_pos eo]
+        · by_cases p : Public s (s k b) (s k c)
+          · exact outAt k _ (.pub k t ht) _ eo ((hvp k _).2.2.1 rfl p)
+          · rw [outFree k _ (.pub k t ht) eo ((hvp k _).2.2.2 rfl p)]
+            exact (hst k).2.1 p
+      have privHit (j) (sh : Shows s o (vec j) k) (hl : s (hold k j) a = s k a) :
+          cell k (.priv j) = s k a := by
+        obtain ⟨_,uo,ad⟩ := sh.resolve_right fun x => x.1 fk
+        have no : ¬ ∃ p, Rej k (.priv j) p := fun ⟨p,h1,h2,h3,h4⟩ => h4 (ad _ _ h1 h2 h3)
+        simp only [cell,if_pos fk,dif_neg no,flexCell,if_pos uo]
+        exact hl
+      by_cases eo : s k b = o
+      · by_cases p : Public s o (s k c)
+        · exact pubHit _ p (fun _ => ⟨k,rfl,eo,rfl⟩) fun _ => rfl
+        · obtain ⟨j,sh,hl,he⟩ := H.homeHit k fk eo p
+          exact ⟨k,k,.priv j,privHit j sh hl,(hs k).2.1,by simp only [out,if_pos eo]; exact he⟩
+      · by_cases uo : Uses s k o
+        · by_cases q : ∃ x, available s (s k a) o x ∧ Public s o x
+          · obtain ⟨x,av,p⟩ := q
+            exact pubHit x p (fun _ => av) fun h => absurd h eo
+          · obtain ⟨j,sh,hl,hv⟩ := H.awayHit k fk eo uo fun x av p => q ⟨x,av,p⟩
+            refine ⟨k,k,.priv j,privHit j sh hl,(hs k).2.1,?_⟩
+            rcases hv with hv | ⟨hv,np⟩
+            · exact outAt k _ (.priv j) _ eo hv
+            · rw [outFree k _ (.priv j) eo hv]; exact (hst k).2.1 np
+        · exact pubHit t0 ht0 (fun h => absurd h uo) fun h => absurd h eo
+    · have fu : forced s k (s k b) := Classical.not_not.mp fk
+      have pub : Public s (s k b) (s k c) := ⟨k,fu,rfl⟩
+      by_cases eo : s k b = o
+      · have ht : Public s o (s k c) := by rw [← eo]; exact pub
+        have no : ¬ ∃ x, s k b ≠ o ∧ V (.pub k (s k c) ht) (s k b) = some x :=
+          fun ⟨_,h,_⟩ => h eo
+        refine ⟨k,k,.pub k (s k c) ht,?_,(hs k).2.1,by simp only [out,if_pos eo]⟩
+        simp only [cell,if_neg fk,dif_neg no,forcedCell,same]
+        exact if_pos ⟨eo.symm,trivial⟩
+      · have hv : V (.pub k t0 ht0) (s k b) = some (s k c) := (hvp k _).2.2.1 rfl pub
+        have r : ∃ x, s k b ≠ o ∧ V (.pub k t0 ht0) (s k b) = some x := ⟨_,eo,hv⟩
+        have hr : choose r = s k c := Option.some.inj ((choose_spec r).2.symm.trans hv)
+        refine ⟨k,k,.pub k t0 ht0,?_,(hs k).2.1,outAt k _ (.pub k t0 ht0) _ eo hv⟩
+        simp only [cell,if_neg fk,dif_pos r,same]
+        exact if_pos ⟨trivial,hr⟩
+
+/-- Theorem G in a stronger form. Every flexible label uses the forced side `o` or a side with
+only public values, and for each private request at `o` the labels with private values there can
+emit pairwise different ones. This drops two hypotheses of `hub`. -/
+theorem hub_apart (e : Fin n) (o : X b) (fo : ∃ f, forced s f o)
+    (default : ∀ i, flex s i → Uses s i o ∨ ∃ y, Full s o y ∧ Uses s i y)
+    (apart : ∀ w, flex s w → s w b = o → ¬ Public s o (s w c) →
+      ∃ val, Apart s o val ∧ val (s w a) = s w c) : Realizes G32 s := by
+  -- Private values for every plan.
+  have ea (w : Fin n) : ∃ val, Apart s o val ∧
+      (flex s w → s w b = o → ¬ Public s o (s w c) → val (s w a) = s w c) := by
+    by_cases h : flex s w ∧ s w b = o ∧ ¬ Public s o (s w c)
+    · obtain ⟨val,h1,h2⟩ := apart w h.1 h.2.1 h.2.2
+      exact ⟨val,h1,fun _ _ _ => h2⟩
+    by_cases g : ∃ i, flex s i ∧ PrivAt s o i
+    · obtain ⟨i,fi,j,ja,jb,jp⟩ := g
+      have fj : flex s j := fun hj => fi (fun k hk =>
+        (hj k (hk.trans ja.symm)).trans (hj i ja.symm).symm)
+      obtain ⟨val,h1,_⟩ := apart j fj jb jp
+      exact ⟨val,h1,fun x y z => absurd ⟨x,y,z⟩ h⟩
+    · exact ⟨fun _ => s w c,⟨fun i fi p => absurd ⟨i,fi,p⟩ g,
+        fun i _ fi _ p => absurd ⟨i,fi,p⟩ g⟩,fun _ _ _ => rfl⟩
+  let J := {i : Fin n // flex s i ∧ PrivAt s o i}
+  -- The column of an event fixes its public value, and one at each other side where it can.
+  have ev (i : Fin n) (y : X b) : ∃ r : Option (X c), (∀ x, r = some x → Public s y x ∧
+        (Uses s i y → available s (s i a) y x)) ∧
+      (Full s o y → ∃ x, r = some x) ∧ (r = none → Uses s i y → PrivAt s y i) ∧
+      (y = s i b → r = some (s i c) ∨ (r = none ∧ ¬ Public s y (s i c))) := by
+    by_cases h : y = s i b
+    · by_cases p : Public s y (s i c)
+      · refine ⟨some (s i c),fun x hx => ?_,fun _ => ⟨_,rfl⟩,fun x => (by cases x),fun _ => Or.inl rfl⟩
+        cases hx
+        exact ⟨p,fun _ => ⟨i,rfl,h.symm,rfl⟩⟩
+      · exact ⟨none,fun x hx => (by cases hx),fun f => absurd (f.2.2 i h.symm) p,
+          fun _ _ => ⟨i,rfl,h.symm,p⟩,fun _ => Or.inr ⟨rfl,p⟩⟩
+    by_cases u : Uses s i y
+    · by_cases q : ∃ x, Public s y x ∧ available s (s i a) y x
+      · obtain ⟨x,h1,h2⟩ := q
+        refine ⟨some x,fun z hz => ?_,fun _ => ⟨_,rfl⟩,fun x => (by cases x),fun x => absurd x h⟩
+        cases hz
+        exact ⟨h1,fun _ => h2⟩
+      · obtain ⟨j,ja,jb⟩ := u
+        have np : ¬ Public s y (s j c) := fun p => q ⟨_,p,j,ja,jb,rfl⟩
+        exact ⟨none,fun x hx => (by cases hx),fun f => absurd (f.2.2 j jb) np,
+          fun _ _ => ⟨j,ja,jb,np⟩,fun x => absurd x h⟩
+    · by_cases f : Full s o y
+      · obtain ⟨j,jb⟩ := f.2.1
+        refine ⟨some (s j c),fun z hz => ?_,fun _ => ⟨_,rfl⟩,fun x => (by cases x),fun x => absurd x h⟩
+        cases hz
+        exact ⟨f.2.2 j jb,fun x => absurd x u⟩
+      · exact ⟨none,fun x hx => (by cases hx),fun x => absurd x f,fun _ x => absurd x u,
+          fun x => absurd x h⟩
+  let vec := fun (j : J) (y : X b) => choose (ev j.1 y)
+  have hvec (j : J) (y) := choose_spec (ev j.1 y)
+  let em := fun (w : Fin n) (j : J) => choose (ea w) (s j.1 a)
+  have hem (w) := choose_spec (ea w)
+  have ad (j : J) : Admits s o (vec j) j.1 := fun y x _ u h => ((hvec j y).1 x h).2 u
+  have usesO (i) (h : PrivAt s o i) : Uses s i o := h.imp fun _ x => ⟨x.1,x.2.1⟩
+  have H : StandIns s o J vec em (fun _ j => j.1) :=
+    { pub := fun j y x _ h => ((hvec j y).1 x h).1
+      full := fun j y h => (hvec j y).2.1 h
+      flexible := fun j _ _ => j.2.1
+      home := fun w j _ _ => (hem w).1.1 j.1 j.2.1 j.2.2
+      admits := fun j _ _ => ad j
+      star := fun j _ y _ _ h _ u => (hvec j y).2.2.1 h u
+      one := fun w _ j j' _ _ h => (hem w).1.2 j.1 j'.1 j.2.1 j'.2.1 j.2.2 j'.2.2 h
+      homeHit := fun w fw eo np => by
+        have pw : PrivAt s o w := ⟨w,rfl,eo,np⟩
+        exact ⟨⟨w,fw,pw⟩,Or.inl ⟨fw,usesO w pw,ad ⟨w,fw,pw⟩⟩,rfl,(hem w).2 fw eo np⟩
+      awayHit := fun w fw _ uo no => by
+        obtain ⟨j,ja,jb⟩ := uo
+        have pw : PrivAt s o w := ⟨j,ja,jb,no _ ⟨j,ja,jb,rfl⟩⟩
+        exact ⟨⟨w,fw,pw⟩,Or.inl ⟨fw,usesO w pw,ad ⟨w,fw,pw⟩⟩,rfl,
+          (hvec ⟨w,fw,pw⟩ _).2.2.2 rfl⟩ }
+  exact stand_ins s e o fo default H
+
+/-- Theorem G as in the note: each private value at `o` has one flexible holder. -/
+theorem theorem_g (e : Fin n) (o : X b) (fo : ∃ f, forced s f o)
+    (default : ∀ i, flex s i → Uses s i o ∨ ∃ y, Full s o y ∧ Uses s i y)
+    (holder : ∀ i j, flex s i → flex s j → s i b = o → s j b = o → s i c = s j c →
+      ¬ Public s o (s i c) → s i a = s j a) : Realizes G32 s := by
+  apply hub_apart s e o fo default
+  intro w fw wo np
+  have each (v : X a) : ∃ x, (v = s w a → x = s w c) ∧
+      ∀ i, s i a = v → PrivAt s o i → available s v o x ∧ ¬ Public s o x := by
+    by_cases ew : v = s w a
+    · exact ⟨s w c,fun _ => rfl,fun _ _ _ => ⟨⟨w,ew.symm,wo,rfl⟩,np⟩⟩
+    by_cases h : ∃ i, s i a = v ∧ PrivAt s o i
+    · obtain ⟨i,rfl,j,ja,jb,jp⟩ := h
+      exact ⟨s j c,fun x => absurd x ew,fun _ _ _ => ⟨⟨j,ja,jb,rfl⟩,jp⟩⟩
+    · exact ⟨s w c,fun _ => rfl,fun i hi pi => absurd ⟨i,hi,pi⟩ h⟩
+  have hq (v) := choose_spec (each v)
+  refine ⟨fun v => choose (each v),⟨fun i _ pi => (hq _).2 i rfl pi,?_⟩,(hq _).1 rfl⟩
+  intro i j fi fj pi pj eq
+  obtain ⟨⟨k,ka,kb,kc⟩,kp⟩ := (hq (s i a)).2 i rfl pi
+  obtain ⟨⟨l,la,lb,lc⟩,_⟩ := (hq (s j a)).2 j rfl pj
+  have flexOf (i k : Fin n) (fi : flex s i) (h : s k a = s i a) : flex s k := fun hk =>
+    fi fun r hr => (hk r (hr.trans h.symm)).trans (hk i h.symm).symm
+  exact ka.symm.trans ((holder k l (flexOf i k fi ka) (flexOf j l fj la) kb lb
+    (kc.trans (eq.trans lc.symm)) (by rw [kc]; exact kp)).trans la)
+
+/-- Theorem S: two B values, home side `o`, other side `p`. For each private value `x` at `o`
+of a flexible label, `Q x` is a set of public values at `p`. The assumption of the note that no
+label is private on both sides is not needed. -/
+theorem theorem_s (e : Fin n) (o p : X b) (two : ∀ i, s i b = o ∨ s i b = p) (op : o ≠ p)
+    (fo : ∃ f, forced s f o) (Q : X c → X c → Prop)
+    (qpub : ∀ i, flex s i → s i b = o → ¬ Public s o (s i c) →
+      ∀ q, Q (s i c) q → Public s p q)
+    (meets : ∀ i, flex s i → s i b = o → ¬ Public s o (s i c) →
+      ∃ q, Q (s i c) q ∧ available s (s i a) p q)
+    (covers : ∀ i, flex s i → s i b = p → (∀ x, available s (s i a) o x → ¬ Public s o x) →
+      ∃ x, available s (s i a) o x ∧ Q x (s i c))
+    (stand : ∀ i, flex s i → s i b = o → ¬ Public s o (s i c) →
+      ∀ u, flex s u → ¬ available s (s u a) o (s i c) →
+      (∃ q, Q (s i c) q ∧ available s (s u a) p q) →
+      ∃ g, flex s g ∧ available s (s g a) o (s i c) ∧
+        ∀ q, Q (s i c) q → available s (s u a) p q → available s (s g a) p q) :
+    Realizes G32 s := by
+  have usesO (i) (fi : flex s i) : Uses s i o := by
+    apply Classical.byContradiction
+    intro no
+    have all : ∀ j, s j a = s i a → s j b = p := fun j hj =>
+      (two j).resolve_left fun x => no ⟨j,hj,x⟩
+    exact fi fun j hj => (all j hj).trans (all i rfl).symm
+  have usesP (i) (fi : flex s i) : Uses s i p := by
+    apply Classical.byContradiction
+    intro no
+    have all : ∀ j, s j a = s i a → s j b = o := fun j hj =>
+      (two j).resolve_right fun x => no ⟨j,hj,x⟩
+    exact fi fun j hj => (all j hj).trans (all i rfl).symm
+  have flexOf (i k : Fin n) (fi : flex s i) (h : s k a = s i a) : flex s k := fun hk =>
+    fi fun r hr => (hk r (hr.trans h.symm)).trans (hk i h.symm).symm
+  -- A column per private event at o and value q in its set.
+  let J := {r : Fin n × {q : X c // ∃ i, s i c = q} //
+    flex s r.1 ∧ s r.1 b = o ∧ ¬ Public s o (s r.1 c) ∧ Q (s r.1 c) r.2.1}
+  -- The stand-in depends on the row and the private value only.
+  let Good := fun (u : Fin n) (x : X c) (g : Fin n) => flex s g ∧ available s (s g a) o x ∧
+    ∀ q, Q x q → available s (s u a) p q → available s (s g a) p q
+  let pick := fun (u : Fin n) (x : X c) =>
+    if available s (s u a) o x then u else if h : ∃ g, Good u x g then choose h else u
+  let vec := fun (j : J) (y : X b) => if y = p then some j.1.2.1 else none
+  have atp (j : J) : vec j p = some j.1.2.1 := if_pos rfl
+  have only (j : J) (y x) (h : vec j y = some x) : y = p ∧ x = j.1.2.1 := by
+    simp only [vec] at h
+    split at h
+    · next e => exact ⟨e,(Option.some.inj h).symm⟩
+    · cases h
+  have good (j : J) (u) (h : Shows s o (vec j) u) :
+      Good u (s j.1.1 c) (pick u (s j.1.1 c)) ∧ available s (s u a) p j.1.2.1 := by
+    rcases h with ⟨fu,_,ad⟩ | ⟨_,h⟩
+    · have av := ad p _ op.symm (usesP u fu) (atp j)
+      refine ⟨?_,av⟩
+      simp only [pick]
+      split
+      · next h => exact ⟨fu,h,fun _ _ x => x⟩
+      · next h =>
+        have ex : ∃ g, Good u (s j.1.1 c) g :=
+          stand j.1.1 j.2.1 j.2.2.1 j.2.2.2.1 u fu h ⟨j.1.2.1,j.2.2.2.2,av⟩
+        rw [dif_pos ex]; exact choose_spec ex
+    · have := h p op.symm
+      rw [atp] at this; cases this
+  have shows (j : J) (u) (fu : flex s u) (av : available s (s u a) p j.1.2.1) :
+      Shows s o (vec j) u := by
+    refine Or.inl ⟨fu,usesO u fu,fun y x _ _ h => ?_⟩
+    obtain ⟨h1,h2⟩ := only j y x h
+    rw [h1,h2]; exact av
+  have own (u x) (h : available s (s u a) o x) : pick u x = u := if_pos h
+  have H : StandIns s o J vec (fun _ j => s j.1.1 c) (fun u j => pick u (s j.1.1 c)) :=
+    { pub := fun j y x _ h => by
+        obtain ⟨h1,h2⟩ := only j y x h
+        rw [h1,h2]; exact qpub j.1.1 j.2.1 j.2.2.1 j.2.2.2.1 _ j.2.2.2.2
+      full := fun j y h => by
+        obtain ⟨i,hi⟩ := h.2.1
+        have : y = p := hi ▸ (two i).resolve_left (by rw [hi]; exact h.1)
+        exact ⟨j.1.2.1,by rw [this]; exact atp j⟩
+      flexible := fun j u h => (good j u h).1.1
+      home := fun _ j u h => ⟨(good j u h).1.2.1,j.2.2.2.1⟩
+      admits := fun j u h y x _ _ hv => by
+        obtain ⟨h1,h2⟩ := only j y x hv
+        rw [h1,h2]; exact (good j u h).1.2.2 _ j.2.2.2.2 (good j u h).2
+      star := fun j u y _ ne h _ uy => by
+        obtain ⟨i,_,hi⟩ := uy
+        have : y = p := hi ▸ (two i).resolve_left (by rw [hi]; exact ne)
+        rw [this,atp] at h; cases h
+      one := fun _ u j j' _ _ h => congrArg (fun x => s (pick u x) a) h
+      homeHit := fun w fw eo np => by
+        obtain ⟨q,h1,h2⟩ := meets w fw eo np
+        have av : available s (s w a) o (s w c) := ⟨w,rfl,eo,rfl⟩
+        have hq : ∃ i, s i c = q := h2.imp fun _ x => x.2.2
+        exact ⟨⟨(w,⟨q,hq⟩),fw,eo,np,h1⟩,shows _ w fw h2,
+          congrArg (fun i => s i a) (own w _ av),rfl⟩
+      awayHit := fun w fw ne _ no => by
+        have ep := (two w).resolve_left ne
+        obtain ⟨x,⟨i,ia,ib,ic⟩,hq⟩ := covers w fw ep no
+        have np : ¬ Public s o (s i c) := by rw [ic]; exact no x ⟨i,ia,ib,ic⟩
+        have av : available s (s w a) o (s i c) := ⟨i,ia,ib,rfl⟩
+        exact ⟨⟨(i,⟨s w c,w,rfl⟩),flexOf w i fw ia,ib,np,by rw [ic]; exact hq⟩,
+          shows _ w fw ⟨w,rfl,ep,rfl⟩,congrArg (fun i => s i a) (own w _ av),
+          Or.inl (by rw [ep]; exact atp _)⟩ }
+  exact stand_ins s e o fo (fun i fi => Or.inl (usesO i fi)) H
+
+/-- `hub` follows: its hypotheses on public values are not needed. -/
+theorem hub_of_apart (e : Fin n) (o : X b) (fo : ∃ f, forced s f o)
+    (uses : ∀ i, flex s i → Uses s i o)
+    (apart : ∀ w, flex s w → s w b = o → ¬ Public s o (s w c) →
+      ∃ val, Apart s o val ∧ val (s w a) = s w c) : Realizes G32 s :=
+  hub_apart s e o fo (fun i fi => Or.inl (uses i fi)) apart
+
+/-- `hub_two` follows without `case_b`. -/
+theorem hub_two_of_apart (e : Fin n) (o p : X b) (two : ∀ i, s i b = o ∨ s i b = p)
+    (apart : ∀ w, flex s w → s w b = o → ¬ Public s o (s w c) →
+      ∃ val, Apart s o val ∧ val (s w a) = s w c) : Realizes G32 s := by
+  by_cases fo : ∃ f, forced s f o
+  · refine hub_of_apart s e o fo (fun i fi => Classical.byContradiction fun no => ?_) apart
+    have all : ∀ j, s j a = s i a → s j b = p := fun j hj =>
+      (two j).resolve_left fun x => no ⟨j,hj,x⟩
+    exact fi fun j hj => (all j hj).trans (all i rfl).symm
+  · apply OneForced.one_forced s e
+    have all (i) (hi : forced s i (s i b)) : s i b = p :=
+      (two i).resolve_left fun x => fo ⟨i,x ▸ hi⟩
+    exact fun i j hi hj => (all i hi).trans (all j hj).symm
+
+end Figure32a.PanelGCases
+
+/-! Two private values, each held by two flexible labels: 2 and 3 share the value 2 at side 1,
+4 and 5 share the value 1 at side 0. So `hub_two` applies at neither side. -/
+namespace Figure32a.PanelGCases.Examples
+open ProfileTest Node Mixed Color Columns
+
+def paired : Fin 12 → Nat × Nat × Nat := fun i =>
+  [(0,0,0),(1,1,0),(1,1,1),(2,0,0),(2,1,2),(3,0,0),(3,1,0),(3,1,2),(4,0,1),(4,1,0),(5,0,1),
+    (5,1,1)][i]
+
+theorem paired_realizes : Realizes G32 (ofList paired) := by
+  let t := ofList paired
+  apply theorem_s t 0 (0 : Nat) (1 : Nat) (by decide +kernel) (by decide)
+    (by unfold forced; decide +kernel) (fun x q => x = (1 : Nat) ∧ (q = (0 : Nat) ∨ q = (1 : Nat)))
+  · rintro i - - - q ⟨-,h | h⟩
+    · subst h; unfold Public forced; decide +kernel
+    · subst h; unfold Public forced; decide +kernel
+  · have h : ∀ i, flex t i → t i b = (0 : Nat) → ¬ Public t (0 : Nat) (t i c) →
+        ∃ k, (t i c = (1 : Nat) ∧ (t k c = (0 : Nat) ∨ t k c = (1 : Nat))) ∧
+          available t (t i a) (1 : Nat) (t k c) := by
+      unfold flex Public available forced; decide +kernel
+    exact fun i h1 h2 h3 => (h i h1 h2 h3).elim fun k hk => ⟨_,hk⟩
+  · have h : ∀ i, flex t i → t i b = (1 : Nat) →
+        (∃ j, available t (t i a) (0 : Nat) (t j c) ∧ Public t (0 : Nat) (t j c)) ∨
+        ∃ j, available t (t i a) (0 : Nat) (t j c) ∧
+          (t j c = (1 : Nat) ∧ (t i c = (0 : Nat) ∨ t i c = (1 : Nat))) := by
+      unfold flex Public available forced; decide +kernel
+    intro i h1 h2 h3
+    rcases h i h1 h2 with ⟨j,h4,h5⟩ | ⟨j,h4⟩
+    · exact absurd h5 (h3 _ h4)
+    · exact ⟨_,h4⟩
+  · -- Label 4 stands in for label 3, and nothing is needed for label 2.
+    have h : ∀ u, flex t u → ¬ available t (t u a) (0 : Nat) (1 : Nat) →
+        ¬ available t (t u a) (1 : Nat) (1 : Nat) := by
+      unfold flex available forced; decide +kernel
+    rintro i - - - u fu h3 ⟨q,⟨hq,-⟩,-⟩
+    rw [hq] at h3 ⊢
+    refine ⟨8,by unfold flex forced; decide +kernel,⟨8,rfl,rfl,rfl⟩,?_⟩
+    rintro r ⟨-,h' | h'⟩ av
+    · subst h'; exact ⟨9,rfl,rfl,rfl⟩
+    · subst h'; exact absurd av (h u fu h3)
+
+end Figure32a.PanelGCases.Examples
