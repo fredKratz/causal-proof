@@ -8955,3 +8955,490 @@ theorem apart_realizes : Realizes G32 (ofList apart) := by
   unfold flex forced; decide
 
 end Figure32a.PanelGCases.Examples
+
+/-! Fifth case of claim C17. All flexible labels use one side `o`, the hub. By default they
+all sit there, and a plan moves at most one of them away. -/
+
+namespace Figure32a.PanelGCases
+open ProfileTest Node Mixed Color Columns Classical
+variable {X : Node → Type} {n : Nat} (s : Fin n → Assignment X)
+
+/-- The label of `i` occurs at `y`. -/
+def Uses (i : Fin n) (y : X b) : Prop := ∃ j, s j a = s i a ∧ s j b = y
+
+/-- The label of `i` has a value at `o` that is not public. -/
+def PrivAt (o : X b) (i : Fin n) : Prop := ∃ j, s j a = s i a ∧ s j b = o ∧ ¬ Public s o (s j c)
+
+/-- Labels with private values at `o` can emit pairwise different ones there. -/
+def Apart (o : X b) (val : X a → X c) : Prop :=
+  (∀ i, flex s i → PrivAt s o i →
+    available s (s i a) o (val (s i a)) ∧ ¬ Public s o (val (s i a))) ∧
+  ∀ i j, flex s i → flex s j → PrivAt s o i → PrivAt s o j →
+    val (s i a) = val (s j a) → s i a = s j a
+
+inductive HubCol (o : X b) where
+  | hub (x : X c) (h : Public s o x)
+  | solo (i : Fin n) (h : flex s i) (p : PrivAt s o i)
+  | full (k : Fin n) (h : forced s k (s k b))
+
+/-- Hub theorem. No bound on any alphabet or on the number of labels. -/
+theorem hub (e : Fin n) (o : X b) (fo : ∃ f, forced s f o)
+    (uses : ∀ i, flex s i → Uses s i o)
+    (back : ∀ i, flex s i → s i b ≠ o → ¬ Public s (s i b) (s i c) →
+      ∃ x, Public s o x ∧ available s (s i a) o x)
+    (fwd : ∀ i, flex s i → PrivAt s o i → ∀ y, y ≠ o → (∃ f, forced s f y) → Uses s i y →
+      ∃ x, Public s y x ∧ available s (s i a) y x)
+    (apart : ∀ w, flex s w → s w b = o → ¬ Public s o (s w c) →
+      ∃ val, Apart s o val ∧ val (s w a) = s w c) : Realizes G32 s := by
+  by_cases one : ∀ i j, forced s i (s i b) → forced s j (s j b) → s i b = s j b
+  · exact OneForced.one_forced s e one
+  obtain ⟨o',fo',oo⟩ : ∃ y, (∃ f, forced s f y) ∧ y ≠ o := by
+    apply Classical.byContradiction
+    intro none
+    have all (i) (hi : forced s i (s i b)) : s i b = o :=
+      Classical.byContradiction fun ne => none ⟨_,⟨i,hi⟩,ne⟩
+    exact one fun i j hi hj => (all i hi).trans (all j hj).symm
+  -- Plans: only the requested label may leave o.
+  have pl (w : Fin n) : ∃ (side : X a → X b) (val : X a → X c),
+      ((∀ i, ∃ j, s j a = s i a ∧ s j b = side (s i a)) ∧ side (s w a) = s w b ∧
+        ∀ i, flex s i → s i a ≠ s w a → side (s i a) = o) ∧
+      Apart s o val ∧ (flex s w → s w b = o → ¬ Public s o (s w c) → val (s w a) = s w c) := by
+    have each (v : X a) : ∃ y, (∀ i, s i a = v → ∃ j, s j a = v ∧ s j b = y) ∧
+        (v = s w a → y = s w b) ∧ (∀ i, s i a = v → flex s i → v ≠ s w a → y = o) := by
+      by_cases ew : v = s w a
+      · exact ⟨s w b,fun _ _ => ⟨w,ew.symm,rfl⟩,fun _ => rfl,fun _ _ _ ne => absurd ew ne⟩
+      by_cases f : ∃ i, s i a = v ∧ flex s i
+      · obtain ⟨i,rfl,fi⟩ := f
+        exact ⟨o,fun _ _ => uses i fi,fun x => absurd x ew,fun _ _ _ _ => rfl⟩
+      by_cases g : ∃ i, s i a = v
+      · obtain ⟨i,hi⟩ := g
+        exact ⟨s i b,fun _ _ => ⟨i,hi,rfl⟩,fun x => absurd x ew,
+          fun k hk fk _ => absurd ⟨k,hk,fk⟩ f⟩
+      · exact ⟨o,fun i hi => absurd ⟨i,hi⟩ g,fun x => absurd x ew,fun _ _ _ _ => rfl⟩
+    have hq (v) := choose_spec (each v)
+    have plan : (∀ i, ∃ j, s j a = s i a ∧ s j b = choose (each (s i a))) ∧
+        choose (each (s w a)) = s w b ∧
+        ∀ i, flex s i → s i a ≠ s w a → choose (each (s i a)) = o :=
+      ⟨fun i => (hq _).1 i rfl,(hq _).2.1 rfl,fun i fi ne => (hq _).2.2 i rfl fi ne⟩
+    by_cases h : flex s w ∧ s w b = o ∧ ¬ Public s o (s w c)
+    · obtain ⟨val,h1,h2⟩ := apart w h.1 h.2.1 h.2.2
+      exact ⟨fun v => choose (each v),val,plan,h1,fun _ _ _ => h2⟩
+    · have no : ∀ val : X a → X c, flex s w → s w b = o → ¬ Public s o (s w c) →
+          val (s w a) = s w c := fun _ x y z => absurd ⟨x,y,z⟩ h
+      by_cases g : ∃ i, flex s i ∧ PrivAt s o i
+      · obtain ⟨i,fi,j,ja,jb,jp⟩ := g
+        have fj : flex s j := fun hj => fi (fun k hk =>
+          (hj k (hk.trans ja.symm)).trans (hj i ja.symm).symm)
+        obtain ⟨val,h1,_⟩ := apart j fj jb jp
+        exact ⟨fun v => choose (each v),val,plan,h1,no _⟩
+      · exact ⟨fun v => choose (each v),fun _ => s w c,plan,
+          ⟨fun i fi p => absurd ⟨i,fi,p⟩ g,fun i _ fi _ p => absurd ⟨i,fi,p⟩ g⟩,fun _ _ _ => rfl⟩
+  let side := fun w => choose (pl w)
+  let val := fun w => choose (choose_spec (pl w))
+  have hs (w) : (∀ i, ∃ j, s j a = s i a ∧ s j b = side w (s i a)) ∧ side w (s w a) = s w b ∧
+      ∀ i, flex s i → s i a ≠ s w a → side w (s i a) = o := (choose_spec (choose_spec (pl w))).1
+  have hv (w) : Apart s o (val w) ∧
+      (flex s w → s w b = o → ¬ Public s o (s w c) → val w (s w a) = s w c) :=
+    (choose_spec (choose_spec (pl w))).2
+  let fill := fun (y : X b) (x : X c) =>
+    if h : Public s y x then s (choose h) a else s e a
+  have hfill (y x) (h : Public s y x) : ∃ f, fill y x = s f a ∧ forced s f y ∧ s f c = x := by
+    simp only [fill,dif_pos h]
+    exact ⟨_,rfl,choose_spec h⟩
+  have fillSide (w y x) (h : Public s y x) : side w (fill y x) = y ∧ available s (fill y x) y x := by
+    obtain ⟨f,ef,hf,hc⟩ := hfill y x h
+    obtain ⟨j,ja,jb⟩ := (hs w).1 f
+    rw [ef]
+    exact ⟨jb.symm.trans (hf j ja),f,rfl,hf f rfl,hc⟩
+  -- A public value at every forced side, chosen for the event i.
+  have ev (i : Fin n) (y : X b) : ∃ x, ((∃ f, forced s f y) → Public s y x) ∧
+      (y = s i b → Public s (s i b) (s i c) → x = s i c) ∧
+      (flex s i → PrivAt s o i → y ≠ o → (∃ f, forced s f y) → Uses s i y →
+        available s (s i a) y x) := by
+    by_cases h : y = s i b ∧ Public s (s i b) (s i c)
+    · refine ⟨s i c,fun _ => by rw [h.1]; exact h.2,fun _ _ => rfl,fun _ _ _ _ _ => ⟨i,rfl,h.1.symm,rfl⟩⟩
+    by_cases g : flex s i ∧ PrivAt s o i ∧ y ≠ o ∧ (∃ f, forced s f y) ∧ Uses s i y
+    · obtain ⟨x,h1,h2⟩ := fwd i g.1 g.2.1 y g.2.2.1 g.2.2.2.1 g.2.2.2.2
+      exact ⟨x,fun _ => h1,fun p q => absurd ⟨p,q⟩ h,fun _ _ _ _ _ => h2⟩
+    by_cases t : ∃ f, forced s f y
+    · obtain ⟨f,hf⟩ := t
+      exact ⟨s f c,fun _ => ⟨f,hf,rfl⟩,fun p q => absurd ⟨p,q⟩ h,
+        fun p1 p2 p3 p4 p5 => absurd ⟨p1,p2,p3,p4,p5⟩ g⟩
+    · exact ⟨s i c,fun p => absurd p t,fun _ _ => rfl,
+        fun p1 p2 p3 p4 p5 => absurd ⟨p1,p2,p3,p4,p5⟩ g⟩
+  let vec := fun i y => choose (ev i y)
+  have hvec (i y) := choose_spec (ev i y)
+  let RejSolo := fun (u i : Fin n) (y : X b) =>
+    y ≠ o ∧ (∃ f, forced s f y) ∧ Uses s i y ∧ ¬ available s (s u a) y (vec i y)
+  let RejFull := fun (u k : Fin n) (y : X b) =>
+    (∃ f, forced s f y) ∧ Uses s u y ∧ ¬ available s (s u a) y (vec k y)
+  let same := fun (u : Fin n) (y : X b) (x : X c) =>
+    if y = s u b ∧ x = s u c then s u a else fill y x
+  let at' := fun (u : Fin n) => if s u b = o then o' else s u b
+  let cell := fun (u : Fin n) (col : HubCol s o) =>
+    if flex s u then
+      match col with
+      | .hub x _ => if available s (s u a) o x then s u a else fill o x
+      | .solo i _ _ => if h : ∃ y, RejSolo u i y then fill (choose h) (vec i (choose h)) else s i a
+      | .full k _ => if h : ∃ y, RejFull u k y then fill (choose h) (vec k (choose h)) else s u a
+    else
+      match col with
+      | .hub x _ => same u o x
+      | .solo i _ _ => same u (at' u) (vec i (at' u))
+      | .full k _ => same u (s u b) (vec k (s u b))
+  let out := fun (w : Fin n) (y : X b) (col : HubCol s o) =>
+    match col with
+    | .hub x _ => if y = o then x else s w c
+    | .solo i _ _ => if y = o then val w (s i a) else if ∃ f, forced s f y then vec i y else s w c
+    | .full k _ => if ∃ f, forced s f y then vec k y else s w c
+  have away (w i : Fin n) (fi : flex s i) (ne : side w (s i a) ≠ o) : s i a = s w a :=
+    Classical.byContradiction fun x => ne ((hs w).2.2 i fi x)
+  have reqd (w i : Fin n) (h : s i a = s w a) : available s (s i a) (side w (s i a)) (s w c) :=
+    ⟨w,h.symm,by rw [h]; exact (hs w).2.1.symm,rfl⟩
+  -- Entries in the row of a flexible label: a flexible label or a filler.
+  let Entry := fun (w u : Fin n) (l : X a) (y : X b) (x : X c) => available s l y x ∧
+    ((∃ i, flex s i ∧ l = s i a ∧ ((y = o ∧ Public s o x ∧ l = s u a) ∨
+        (y = o ∧ PrivAt s o i ∧ x = val w (s i a)) ∨
+        (y ≠ o ∧ (Public s y x → available s (s u a) y x)))) ∨
+      (l = fill y x ∧ Public s y x ∧ ¬ available s (s u a) y x))
+  have rowFlex (w u) (fu : flex s u) (col : HubCol s o) :
+      Entry w u (cell u col) (side w (cell u col)) (out w (side w (cell u col)) col) := by
+    cases col with
+    | hub x h =>
+      by_cases av : available s (s u a) o x
+      · have ce : cell u (.hub x h) = s u a := by simp only [cell,if_pos fu,if_pos av]
+        rw [ce]
+        simp only [out]
+        split
+        · next eo =>
+          exact ⟨by rw [eo]; exact av,Or.inl ⟨u,fu,rfl,Or.inl ⟨eo,h,rfl⟩⟩⟩
+        · next eo =>
+          have r := reqd w u (away w u fu eo)
+          exact ⟨r,Or.inl ⟨u,fu,rfl,Or.inr (Or.inr ⟨eo,fun _ => r⟩)⟩⟩
+      · have ce : cell u (.hub x h) = fill o x := by simp only [cell,if_pos fu,if_neg av]
+        have hf := fillSide w _ _ h
+        rw [ce,hf.1]
+        simp only [out,if_pos]
+        exact ⟨hf.2,Or.inr ⟨rfl,h,av⟩⟩
+    | solo i fi pi =>
+      by_cases r : ∃ y, RejSolo u i y
+      · have ce : cell u (.solo i fi pi) = fill (choose r) (vec i (choose r)) := by
+          simp only [cell,if_pos fu,dif_pos r]
+        obtain ⟨h1,h2,_,h4⟩ := choose_spec r
+        have pub := (hvec i (choose r)).1 h2
+        have hf := fillSide w _ _ pub
+        rw [ce,hf.1]
+        simp only [out,if_neg h1,if_pos h2]
+        exact ⟨hf.2,Or.inr ⟨rfl,pub,h4⟩⟩
+      · have ce : cell u (.solo i fi pi) = s i a := by simp only [cell,if_pos fu,dif_neg r]
+        rw [ce]
+        simp only [out]
+        split
+        · next eo =>
+          exact ⟨by rw [eo]; exact ((hv w).1.1 i fi pi).1,
+            Or.inl ⟨i,fi,rfl,Or.inr (Or.inl ⟨eo,pi,rfl⟩)⟩⟩
+        · next eo =>
+          split
+          · next ex =>
+            refine ⟨(hvec i _).2.2 fi pi eo ex ((hs w).1 i),
+              Or.inl ⟨i,fi,rfl,Or.inr (Or.inr ⟨eo,fun _ => ?_⟩)⟩⟩
+            exact Classical.byContradiction fun na => r ⟨_,eo,ex,(hs w).1 i,na⟩
+          · next ex =>
+            exact ⟨reqd w i (away w i fi eo),Or.inl ⟨i,fi,rfl,Or.inr (Or.inr
+              ⟨eo,fun ⟨f,hf,_⟩ => absurd ⟨f,hf⟩ ex⟩)⟩⟩
+    | full k hk =>
+      by_cases r : ∃ y, RejFull u k y
+      · have ce : cell u (.full k hk) = fill (choose r) (vec k (choose r)) := by
+          simp only [cell,if_pos fu,dif_pos r]
+        obtain ⟨h1,_,h3⟩ := choose_spec r
+        have pub := (hvec k (choose r)).1 h1
+        have hf := fillSide w _ _ pub
+        rw [ce,hf.1]
+        simp only [out,if_pos h1]
+        exact ⟨hf.2,Or.inr ⟨rfl,pub,h3⟩⟩
+      · have ce : cell u (.full k hk) = s u a := by simp only [cell,if_pos fu,dif_neg r]
+        rw [ce]
+        simp only [out]
+        split
+        · next ex =>
+          have av : available s (s u a) (side w (s u a)) (vec k (side w (s u a))) :=
+            Classical.byContradiction fun na => r ⟨_,ex,(hs w).1 u,na⟩
+          refine ⟨av,Or.inl ⟨u,fu,rfl,?_⟩⟩
+          by_cases eo : side w (s u a) = o
+          · exact Or.inl ⟨eo,by have := (hvec k _).1 ex; rw [eo] at this ⊢; exact this,rfl⟩
+          · exact Or.inr (Or.inr ⟨eo,fun _ => av⟩)
+        · next ex =>
+          have eo : side w (s u a) ≠ o := fun x => ex (by rw [x]; exact fo)
+          have r := reqd w u (away w u fu eo)
+          exact ⟨r,Or.inl ⟨u,fu,rfl,Or.inr (Or.inr ⟨eo,fun _ => r⟩)⟩⟩
+  -- In the row of a forced event the entry is a function of the emitted pair.
+  have hsame (w u) (fu : forced s u (s u b)) (y x) (pub : Public s y x) :
+      side w (same u y x) = y ∧ available s (same u y x) y x := by
+    simp only [same]
+    split
+    · next h =>
+      obtain ⟨j,ja,jb⟩ := (hs w).1 u
+      rw [h.1,h.2]; exact ⟨jb.symm.trans (fu j ja),u,rfl,rfl,rfl⟩
+    · exact fillSide w _ _ pub
+  have rowForced (w u) (nf : ¬ flex s u) (col : HubCol s o) :
+      available s (cell u col) (side w (cell u col)) (out w (side w (cell u col)) col) ∧
+        cell u col = same u (side w (cell u col)) (out w (side w (cell u col)) col) := by
+    have fu : forced s u (s u b) := Classical.not_not.mp nf
+    cases col with
+    | hub x h =>
+      have ce : cell u (.hub x h) = same u o x := by simp only [cell,if_neg nf]
+      have hx := hsame w u fu o x h
+      rw [ce,hx.1]
+      simp only [out,if_pos]
+      exact ⟨hx.2,trivial⟩
+    | solo i fi pi =>
+      have ce : cell u (.solo i fi pi) = same u (at' u) (vec i (at' u)) := by
+        simp only [cell,if_neg nf]
+      have ha : at' u ≠ o ∧ ∃ f, forced s f (at' u) := by
+        simp only [at']
+        split
+        · exact ⟨oo,fo'⟩
+        · next ne => exact ⟨ne,u,fu⟩
+      have hx := hsame w u fu _ _ ((hvec i _).1 ha.2)
+      rw [ce,hx.1]
+      simp only [out,if_neg ha.1,if_pos ha.2]
+      exact ⟨hx.2,trivial⟩
+    | full k hk =>
+      have ce : cell u (.full k hk) = same u (s u b) (vec k (s u b)) := by
+        simp only [cell,if_neg nf]
+      have ex : ∃ f, forced s f (s u b) := ⟨u,fu⟩
+      have hx := hsame w u fu _ _ ((hvec k _).1 ex)
+      rw [ce,hx.1]
+      simp only [out,if_pos ex]
+      exact ⟨hx.2,trivial⟩
+  apply table_realizes s e cell side out
+  · intro w u col
+    by_cases fu : flex s u
+    · exact (rowFlex w u fu col).1
+    · exact (rowForced w u fu col).1
+  · intro w u col col' eb ec
+    by_cases fu : flex s u
+    · have h1 := rowFlex w u fu col
+      have h2 := rowFlex w u fu col'
+      rw [← ec,← eb] at h2
+      -- A flexible label never emits the pair of a filler of this row.
+      have key (l l' y x) (h : Entry w u l y x) (h' : Entry w u l' y x)
+          (hy : side w l = y) (hy' : side w l' = y) : l = l' := by
+        obtain ⟨_,⟨i,fi,hl,k⟩ | ⟨hl,p,r⟩⟩ := h <;> obtain ⟨_,⟨j,fj,hl',k'⟩ | ⟨hl',p',r'⟩⟩ := h'
+        · by_cases eo : y = o
+          · rcases k with ⟨_,p,q⟩ | ⟨_,p,q⟩ | ⟨ne,_⟩
+            · rcases k' with ⟨_,p',q'⟩ | ⟨_,p',q'⟩ | ⟨ne,_⟩
+              · exact q.trans q'.symm
+              · exact absurd (q' ▸ p) ((hv w).1.1 j fj p').2
+              · exact absurd eo ne
+            · rcases k' with ⟨_,p',q'⟩ | ⟨_,p',q'⟩ | ⟨ne,_⟩
+              · exact absurd (q ▸ p') ((hv w).1.1 i fi p).2
+              · rw [hl,hl']; exact (hv w).1.2 i j fi fj p p' (q.symm.trans q')
+              · exact absurd eo ne
+            · exact absurd eo ne
+          · rw [hl] at hy; rw [hl'] at hy'
+            rw [hl,hl',away w i fi (by rw [hy]; exact eo),away w j fj (by rw [hy']; exact eo)]
+        · rcases k with ⟨eo,p,q⟩ | ⟨eo,p,q⟩ | ⟨_,q⟩
+          · have av : available s l y x := by assumption
+            rw [q] at av; exact absurd av r'
+          · rw [eo,q] at p'; exact absurd p' ((hv w).1.1 i fi p).2
+          · exact absurd (q p') r'
+        · rcases k' with ⟨eo,p',q⟩ | ⟨eo,p',q⟩ | ⟨_,q⟩
+          · have av : available s l' y x := by assumption
+            rw [q] at av; exact absurd av r
+          · rw [eo,q] at p; exact absurd p ((hv w).1.1 j fj p').2
+          · exact absurd (q p) r
+        · exact hl.trans hl'.symm
+      exact key _ _ _ _ h1 h2 rfl eb.symm
+    · rw [(rowForced w u fu col).2,(rowForced w u fu col').2,← ec,← eb]
+  · intro k
+    by_cases fk : flex s k
+    · have hubHit (x) (h : Public s o x) (av : available s (s k a) o x)
+          (hx : s k b = o → x = s k c) :
+          ∃ w u col, cell u col = s k a ∧ side w (s k a) = s k b ∧ out w (s k b) col = s k c := by
+        refine ⟨k,k,.hub x h,by simp only [cell,if_pos fk,if_pos av],(hs k).2.1,?_⟩
+        simp only [out]
+        split
+        · next eo => exact hx eo
+        · rfl
+      by_cases eo : s k b = o
+      · by_cases pub : Public s o (s k c)
+        · exact hubHit _ pub ⟨k,rfl,eo,rfl⟩ fun _ => rfl
+        · have pk : PrivAt s o k := ⟨k,rfl,eo,pub⟩
+          have no : ¬ ∃ y, RejSolo k k y := fun ⟨y,h1,h2,h3,h4⟩ =>
+            h4 ((hvec k y).2.2 fk pk h1 h2 h3)
+          refine ⟨k,k,.solo k fk pk,by simp only [cell,if_pos fk,dif_neg no],(hs k).2.1,?_⟩
+          simp only [out,if_pos eo]
+          exact (hv k).2 fk eo pub
+      · by_cases q : ∃ x, Public s o x ∧ available s (s k a) o x
+        · obtain ⟨x,h,av⟩ := q
+          exact hubHit x h av fun x => absurd x eo
+        · have pub : Public s (s k b) (s k c) :=
+            Classical.byContradiction fun np => q (back k fk eo np)
+          obtain ⟨j,ja,jb⟩ := uses k fk
+          have pk : PrivAt s o k := ⟨j,ja,jb,fun p => q ⟨_,p,j,ja,jb,rfl⟩⟩
+          have no : ¬ ∃ y, RejSolo k k y := fun ⟨y,h1,h2,h3,h4⟩ =>
+            h4 ((hvec k y).2.2 fk pk h1 h2 h3)
+          have ex : ∃ f, forced s f (s k b) := pub.imp fun _ x => x.1
+          refine ⟨k,k,.solo k fk pk,by simp only [cell,if_pos fk,dif_neg no],(hs k).2.1,?_⟩
+          simp only [out,if_neg eo,if_pos ex]
+          exact (hvec k _).2.1 rfl pub
+    · have fu : forced s k (s k b) := Classical.not_not.mp fk
+      have pub : Public s (s k b) (s k c) := ⟨k,fu,rfl⟩
+      by_cases eo : s k b = o
+      · refine ⟨k,k,.hub (s k c) (eo ▸ pub),?_,(hs k).2.1,by simp only [out,if_pos eo]⟩
+        simp [cell,fk,same,eo]
+      · have hk := (hvec k (s k b)).2.1 rfl pub
+        refine ⟨k,k,.full k fu,?_,(hs k).2.1,?_⟩
+        · have ce : cell k (.full k fu) = same k (s k b) (vec k (s k b)) := by
+            simp only [cell,if_neg fk]
+          rw [ce]
+          exact if_pos ⟨rfl,hk⟩
+        · have ex : ∃ f, forced s f (s k b) := ⟨k,fu⟩
+          simp only [out,if_pos ex]
+          exact hk
+
+/-- Two B values: for each private event at `o`, the labels with private values there can
+emit pairwise different ones, that event included. No other hypothesis. -/
+theorem hub_two (e : Fin n) (o p : X b) (two : ∀ i, s i b = o ∨ s i b = p)
+    (apart : ∀ w, flex s w → s w b = o → ¬ Public s o (s w c) →
+      ∃ val, Apart s o val ∧ val (s w a) = s w c) :
+    Realizes G32 s := by
+  by_cases dbl : ∃ m, flex s m ∧ PrivateEverywhere s m
+  · obtain ⟨m,fm,h⟩ := dbl
+    exact case_b s m fm h
+  by_cases single : ∀ i j, forced s i (s i b) → forced s j (s j b) → s i b = s j b
+  · exact OneForced.one_forced s e single
+  have both (i) (fi : flex s i) : Uses s i o ∧ Uses s i p := by
+    constructor
+    · apply Classical.byContradiction
+      intro no
+      have all : ∀ j, s j a = s i a → s j b = p := fun j hj =>
+        (two j).resolve_left fun x => no ⟨j,hj,x⟩
+      exact fi fun j hj => (all j hj).trans (all i rfl).symm
+    · apply Classical.byContradiction
+      intro no
+      have all : ∀ j, s j a = s i a → s j b = o := fun j hj =>
+        (two j).resolve_right fun x => no ⟨j,hj,x⟩
+      exact fi fun j hj => (all j hj).trans (all i rfl).symm
+  have fo : ∃ f, forced s f o := by
+    apply Classical.byContradiction
+    intro no
+    have all (i) (hi : forced s i (s i b)) : s i b = p :=
+      (two i).resolve_left fun x => no ⟨i,x ▸ hi⟩
+    exact single fun i j hi hj => (all i hi).trans (all j hj).symm
+  -- No label has a private value at both sides.
+  have excl (i) (fi : flex s i) (h1 : PrivAt s o i) (h2 : PrivAt s p i) : False := by
+    apply dbl
+    refine ⟨i,fi,fun k _ => ?_⟩
+    rcases two k with hk | hk
+    · obtain ⟨j,ja,jb,jp⟩ := h1
+      exact ⟨j,ja,jb.trans hk.symm,by rw [jb]; exact jp⟩
+    · obtain ⟨j,ja,jb,jp⟩ := h2
+      exact ⟨j,ja,jb.trans hk.symm,by rw [jb]; exact jp⟩
+  apply hub s e o fo (fun i fi => (both i fi).1)
+  · intro i fi ne np
+    have eb := (two i).resolve_left ne
+    obtain ⟨j,ja,jb⟩ := (both i fi).1
+    refine ⟨s j c,Classical.byContradiction fun x => ?_,j,ja,jb,rfl⟩
+    exact excl i fi ⟨j,ja,jb,x⟩ ⟨i,rfl,eb,by rw [← eb]; exact np⟩
+  · intro i fi pi y ne _ uy
+    obtain ⟨j,ja,jb⟩ := uy
+    have ep : y = p := jb ▸ (two j).resolve_left (by rw [jb]; exact ne)
+    refine ⟨s j c,Classical.byContradiction fun x => ?_,j,ja,jb,rfl⟩
+    exact excl i fi pi ⟨j,ja,jb.trans ep,by rw [← ep]; exact x⟩
+  · exact apart
+
+/-- Two B values, and at one of them at most one flexible label has a private value.
+No bound on the number of labels or on C and D. -/
+theorem one_private_label (e : Fin n) (o p : X b) (two : ∀ i, s i b = o ∨ s i b = p)
+    (one : ∀ i j, flex s i → flex s j → PrivAt s o i → PrivAt s o j → s i a = s j a) :
+    Realizes G32 s := by
+  apply hub_two s e o p two
+  intro w fw wo np
+  have pw : PrivAt s o w := ⟨w,rfl,wo,np⟩
+  exact ⟨fun _ => s w c,⟨fun i fi pi => ⟨⟨w,one w i fw fi pw pi,wo,rfl⟩,np⟩,
+    fun i j fi fj pi pj _ => one i j fi fj pi pj⟩,rfl⟩
+
+/-- Two B values, and at one of them no private value belongs to two flexible labels. -/
+theorem disjoint_private (e : Fin n) (o p : X b) (two : ∀ i, s i b = o ∨ s i b = p)
+    (disj : ∀ i j, flex s i → flex s j → s i b = o → s j b = o → s i c = s j c →
+      ¬ Public s o (s i c) → s i a = s j a) : Realizes G32 s := by
+  apply hub_two s e o p two
+  intro w fw wo np
+  -- The requested value for the label of w, any private value for the others.
+  have each (v : X a) : ∃ x, (v = s w a → x = s w c) ∧
+      ∀ i, s i a = v → PrivAt s o i → available s v o x ∧ ¬ Public s o x := by
+    by_cases ew : v = s w a
+    · exact ⟨s w c,fun _ => rfl,fun _ _ _ => ⟨⟨w,ew.symm,wo,rfl⟩,np⟩⟩
+    by_cases h : ∃ i, s i a = v ∧ PrivAt s o i
+    · obtain ⟨i,rfl,j,ja,jb,jp⟩ := h
+      exact ⟨s j c,fun x => absurd x ew,fun _ _ _ => ⟨⟨j,ja,jb,rfl⟩,jp⟩⟩
+    · exact ⟨s w c,fun _ => rfl,fun i hi pi => absurd ⟨i,hi,pi⟩ h⟩
+  have hq (v) := choose_spec (each v)
+  refine ⟨fun v => choose (each v),⟨fun i _ pi => (hq _).2 i rfl pi,?_⟩,(hq _).1 rfl⟩
+  intro i j fi fj pi pj eq
+  obtain ⟨⟨k,ka,kb,kc⟩,kp⟩ := (hq (s i a)).2 i rfl pi
+  obtain ⟨⟨l,la,lb,lc⟩,_⟩ := (hq (s j a)).2 j rfl pj
+  have flexOf (i k : Fin n) (fi : flex s i) (h : s k a = s i a) : flex s k := fun hk =>
+    fi fun r hr => (hk r (hr.trans h.symm)).trans (hk i h.symm).symm
+  exact ka.symm.trans ((disj k l (flexOf i k fi ka) (flexOf j l fj la) kb lb
+    (kc.trans (eq.trans lc.symm)) (by rw [kc]; exact kp)).trans la)
+
+/-- Two B values and at most three flexible labels. No bound on C, D or the forced labels. -/
+theorem three_flexible (e : Fin n) (p q : X b) (two : ∀ i, s i b = p ∨ s i b = q)
+    (three : ∀ i j k l, flex s i → flex s j → flex s k → flex s l → s i a = s j a ∨
+      s i a = s k a ∨ s i a = s l a ∨ s j a = s k a ∨ s j a = s l a ∨ s k a = s l a) :
+    Realizes G32 s := by
+  by_cases dbl : ∃ m, flex s m ∧ PrivateEverywhere s m
+  · obtain ⟨m,fm,h⟩ := dbl
+    exact case_b s m fm h
+  by_cases h1 : ∀ i j, flex s i → flex s j → PrivAt s p i → PrivAt s p j → s i a = s j a
+  · exact one_private_label s e p q two h1
+  by_cases h2 : ∀ i j, flex s i → flex s j → PrivAt s q i → PrivAt s q j → s i a = s j a
+  · exact one_private_label s e q p (fun i => (two i).symm) h2
+  -- Two labels private at p and two others private at q.
+  exfalso
+  have get (y : X b)
+      (h : ¬ ∀ i j, flex s i → flex s j → PrivAt s y i → PrivAt s y j → s i a = s j a) :
+      ∃ i j, flex s i ∧ flex s j ∧ PrivAt s y i ∧ PrivAt s y j ∧ s i a ≠ s j a := by
+    apply Classical.byContradiction
+    intro no
+    exact h fun i j fi fj pi pj => Classical.byContradiction fun ne =>
+      no ⟨i,j,fi,fj,pi,pj,ne⟩
+  obtain ⟨i,j,fi,fj,pi,pj,ij⟩ := get p h1
+  obtain ⟨k,l,fk,fl,pk,pl,kl⟩ := get q h2
+  have cross (i k) (fi : flex s i) (pi : PrivAt s p i) (pk : PrivAt s q k) : s i a ≠ s k a := by
+    intro eq
+    apply dbl
+    refine ⟨i,fi,fun t _ => ?_⟩
+    rcases two t with ht | ht
+    · obtain ⟨r,ra,rb,rp⟩ := pi
+      exact ⟨r,ra,rb.trans ht.symm,by rw [rb]; exact rp⟩
+    · obtain ⟨r,ra,rb,rp⟩ := pk
+      exact ⟨r,ra.trans eq.symm,rb.trans ht.symm,by rw [rb]; exact rp⟩
+  rcases three i j k l fi fj fk fl with h | h | h | h | h | h
+  · exact ij h
+  · exact cross i k fi pi pk h
+  · exact cross i l fi pi pl h
+  · exact cross j k fj pj pk h
+  · exact cross j l fj pj pl h
+  · exact kl h
+
+end Figure32a.PanelGCases
+
+/-! The 27-event support F(3,2,0,3), for which two plans with fixed outputs do not suffice. -/
+namespace Figure32a.PanelGCases.Examples
+open ProfileTest Node Mixed Color
+
+def hard : Fin 27 → Nat × Nat × Nat := fun i =>
+  [(0,0,0),(1,1,0),(2,1,1),(3,0,0),(3,1,10),(4,0,0),(4,1,11),(5,0,0),(5,1,12),(6,0,0),
+   (6,0,20),(6,1,0),(7,0,0),(7,0,21),(7,1,0),(8,0,0),(8,0,22),(8,1,0),(9,0,0),
+   (9,0,23),(9,1,1),(10,0,0),(10,0,24),(10,1,1),(11,0,0),(11,0,25),(11,1,1)][i]
+
+theorem hard_realizes : Realizes G32 (ofList hard) := by
+  apply disjoint_private (ofList hard) 0 (0 : Nat) (1 : Nat)
+  · decide +kernel
+  · unfold flex Public forced; decide +kernel
+
+end Figure32a.PanelGCases.Examples
