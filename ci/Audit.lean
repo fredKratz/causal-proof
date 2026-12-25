@@ -191,7 +191,21 @@ run_cmd do
                ``Figure32a.Matching.law3_y3, ``Figure32a.Matching.law4_y4,
                ``Figure32a.Matching.law1_not_x4, ``Figure32a.Matching.law2_not_x4,
                ``Figure32a.Matching.law3_not_x4, ``Figure32a.Matching.law4_not_x4,
-               ``Figure32a.Matching.x4_not_dominates] do
+               ``Figure32a.Matching.x4_not_dominates,
+               ``Figure32a.Uneven.has_pairs, ``Figure32a.Uneven.ind_mono,
+               ``Figure32a.Uneven.ind_and, ``Figure32a.Uneven.ind_or, ``Figure32a.Uneven.pr3_le,
+               ``Figure32a.Uneven.pr3_or, ``Figure32a.Uneven.pr3_pos, ``Figure32a.Uneven.pr3_eq,
+               ``Figure32a.Uneven.mean_one, ``Figure32a.Uneven.four_cases,
+               ``Figure32a.Uneven.six_cases, ``Figure32a.Uneven.total_four,
+               ``Figure32a.Uneven.total_six, ``Figure32a.Uneven.L_ne, ``Figure32a.Uneven.others,
+               ``Figure32a.Uneven.fits_rep, ``Figure32a.Uneven.maps, ``Figure32a.Uneven.quad_eq,
+               ``Figure32a.Uneven.clamp_eq, ``Figure32a.Uneven.apart, ``Figure32a.Uneven.outside,
+               ``Figure32a.Uneven.squeeze, ``Figure32a.Uneven.runs_good, ``Figure32a.Uneven.tight,
+               ``Figure32a.Uneven.no_run, ``Figure32a.Uneven.uneven_not_x4,
+               ``Figure32a.Uneven.uneven'_not_x4, ``Figure32a.Uneven.two_realized,
+               ``Figure32a.Uneven.sixth_point, ``Figure32a.Uneven.quarter_point,
+               ``Figure32a.Uneven.point, ``Figure32a.Uneven.uneven_z1, ``Figure32a.Uneven.uneven_z2,
+               ``Figure32a.Uneven.x4_not_dominates_uneven] do
     let axs ← Lean.collectAxioms decl
     for ax in axs do
       unless allowed.contains ax do
