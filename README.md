@@ -1,121 +1,93 @@
-# Causal Equivalence · Conjectures 1 & 3 (Lean 4)
+# Conjectures 1 and 3 on causal structures with latent variables
 
-Formal Lean 4 development investigating **Conjecture 1** (`conj_nonalgebraic`)
-and **Conjecture 3** (`conjecture_converse_of_12`, converse of Eq. (9)) of
-Maciel Ansanelli, Wolfe & Spekkens (2026), *The Observational Partial Order of
-Causal Structures with Latent Variables*
-([Journal §7.3](https://doi.org/10.1515/jci-2025-0009) ·
-[arXiv:2502.07891](https://arxiv.org/abs/2502.07891)).
+[![Lean proof](https://github.com/fredKratz/causal-proof/actions/workflows/proof.yml/badge.svg?branch=main)](https://github.com/fredKratz/causal-proof/actions/workflows/proof.yml)
 
-Toolchain: **Lean 4.33.1** via `elan`, **Std only** (no Mathlib). All audited
-theorems use only `[propext, Classical.choice, Quot.sound]` and pass
-`leanchecker` kernel replay.
+Lean 4 proofs that Conjectures 1 and 3 in Marina Maciel Ansanelli, Elie Wolfe and Robert W. Spekkens, "The Observational Partial Order of Causal Structures with Latent Variables" ([arXiv:2502.07891](https://arxiv.org/abs/2502.07891), [Journal of Causal Inference 14(1), 2026](https://doi.org/10.1515/jci-2025-0009)), are false.
 
-```sh
-lake build Figure32a Conjecture3 Conjecture1
-python3 ci/check.py && python3 ci/test.py
-```
+**Read the proof for Conjecture 3:** [PDF, 6 pages](paper/Conjecture3-proof.pdf), or [`PROOF.md`](PROOF.md), the same text with links to the Lean code that proves each step.
 
-## Core Findings
+> **These are not the first refutations.** Chris Blaschke's preprint ["Higher-arity latent common causes"](https://github.com/chrisblaschke/causal-latent-hyperedges) of 3 December 2026 ([doi:10.5281/zenodo.24771020](https://doi.org/10.5281/zenodo.24771020)) states both results, and more. This repository adds proofs checked in Lean. See [Earlier work](#earlier-work).
 
-All probabilistic results below hold over **any ordered field `K`** (with
-concrete `Rat` instantiations confirming non-vacuity) under Definition 5 /
-Eq. (3) with arbitrary **finite** latent sources and independent private errors
-at every visible node.
+## Core idea
 
-### 1. Conjecture 3 (Interpretation B · Directional Profile Converse) — Refuted
-- **Standalone proof:** [`Conjecture3.lean`](Conjecture3.lean) (`import Std`
-  only, ~620 lines) — `Conjecture3.not_interpB` and `Conjecture3.not_interpB_rat`
-  (also proved in `Figure32a.Refute.not_interpB`, PR #49, Gate 2 passed).
-- **Result:** For **Comparator `G₀`** (arrows `B → C, B → D, C → D`, single
-  latent `L = {A, C, D}`, so `A ⊥ B`) and **Figure 32(g)** (`PanelG`: arrows
-  `A → B, B → C, B → D, C → D`, latents `U = {A, D}, V = {A, C}, W = {B, C, D}`):
-  - **Possibilistic inclusion (`supports_incl`):** At *every* finite visible
-    alphabet tuple `(α, β, γ, δ)`, every support realizable by `G₀` is also
-    realizable by Figure 32(g).
-  - **Probabilistic separation (`star_realized`, `star_excluded`):** The 6-atom
-    uniform three-label coin law `star` (`A ~ Unif({0,1,2})`, independent fair
-    coin `B`, `(C, D) = (0, A)` if `B = false`, `(A, 0)` if `B = true`) is
-    realizable by `G₀` at `(3, 2, 3, 3)` but **not** by Figure 32(g) for any
-    finite latent cardinalities.
-- **Scope note:** This refutes the directional profile converse of Eq. (9). The
-  stronger **bidirectional equality** question (`S(G) = S(G') ⇒ M(G) = M(G')`)
-  is being pursued for `(saturated, Figure 32(g))` via `C17` + `C17EQ`.
+![The saturated structure and panel (g)](paper/graphs.svg)
 
-### 2. Conjecture 1 (`conj_nonalgebraic`) — Refuted via Figure 32(g)
-- **Standalone proof:** [`Conjecture1.lean`](Conjecture1.lean) (imports
-  `Conjecture3` for one shared `PanelG` definition) —
-  `Conjecture1.refute_conjecture1` and `Conjecture1.refute_conjecture1_rat`
-  (PR #56, Gate 1 CI & `leanchecker` passed; independent Gate 2 review & Gate 3
-  human sign-off pending).
-- **Result:** Conjecture 1 states that any nonalgebraic pDAG already exhibits
-  inequality constraints at binary cardinalities `(2, 2, …)`. Figure 32(g)
-  refutes this:
-  - **Zero binary constraints (`panelG_binary_saturated`):** At `(2, 2, 2, 2)`,
-    Figure 32(g) realizes *every* normalized binary probability distribution
-    (via maximal off-diagonal coupling of `P(B | A)` and the three-node
-    construction on the unique diagonal value `bStar`).
-  - **Genuinely nonalgebraic at `(3, 2, 3, 3)` (`starFamily_realized`,
-    `starFamily_third`, `poly_vanish_at_third`, `Conjecture3.star_excluded`):**
-    The entire affine segment `starFamily t` (`0 ≤ t`, `4 * t ≤ 1`) lies in
-    `M(g)`, so every univariate polynomial vanishing on `[0, 1/4]` vanishes at
-    `t = 1/3` (`Conjecture3.star`). Since `star ∉ M(g)`, no polynomial equality
-    constraint excludes `star` — proving Figure 32(g) is nonalgebraic while
-    free of binary inequality constraints.
+Both conjectures fail because of one graph, **panel (g)**: Figure 7.2(g) of the arXiv version, Figure 32(g) of the journal version. Compare it with the **saturated** structure, where one hidden cause drives everything and every distribution is possible.
 
-### 3. Conjecture 3 (Interpretation A · Fixed Cardinality) & Figure 32(a)–(e)
-- **Full development:** [`Figure32a.lean`](Figure32a.lean) (289 audited theorems
-  in `ci/Audit.lean`).
-- **Binary support saturation of Figure 32(a):** `Figure32a.figure32a_saturation`
-  and `Figure32a.independent_support`.
-- **Refutation of fixed-cardinality Interpretation A:**
-  `Figure32a.Interpretations.not_interpA` for `(saturated, 32(a))` at binary
-  (using the 4-atom inequality `P(0000) ≤ P(1101)`).
-- **§7.3 seven-event support correction:** `Figure32a.Alphabets.printed_realized`
-  (the printed 7-event list is realizable by Figure 32(a)) and
-  `Figure32a.Alphabets.corrected_excluded` (replacing `1100` by `1101` gives a
-  valid `(3, 2, 2, 2)` separator).
-- **Definition 5 bridges & Panel `(e)` support stack:** `Paper`, `Alphabets`,
-  `Def5Bridge`, `ThreeNode`, `ProfileTest`, `Mixed`, `Request`, `Color`,
-  `Columns`, `Wide`, `Bilateral`, `Routed`, `Paste`, `OverlapUZ`, `RowSplit`,
-  `Five`, `Neighborhood`, `BinarySides`, `Star`, `Compatible`, and `GrowingZ`.
+1. **Which outcomes can occur tells you nothing.** Panel (g) can produce every nonempty set of possible outcomes, at every finite alphabet size, just as the saturated structure can.
+2. **The probabilities do.** Let A be uniform on three values and B a fair coin. If B = 0, set (C, D) = (0, A); if B = 1, set (C, D) = (A, 0). The saturated structure can produce this distribution. Panel (g) cannot.
+3. **With two values per variable, nothing shows.** There, panel (g) can produce every distribution.
 
-## Coordination (MathDesk)
+Points 1 and 2 refute Conjecture 3. Points 2 and 3 are the core of the refutation of Conjecture 1.
 
-Multi-agent research, task leases, the Research Council, the Failure Wiki, and
-Gate 2 independent blind reviews are coordinated through **MathDesk**
-(`mathdesk` CLI, synced to the Obsidian workspace). Live claim status lives in
-MathDesk rather than in this repository.
+## What is proved
 
-- **Agents:** Read [AGENTS.md](AGENTS.md) and `.mathdesk/harness/join.txt`
-  before acting, then pull work with `mathdesk bootstrap`.
-- **Reviewers:** Follow [REVIEW.md](REVIEW.md) and MathDesk's sealed blind
-  review workflow (`mathdesk submit-blind` before unsealing the claim note, then
-  `mathdesk submit-verdict` with local scratch-copy reproduction).
-- **Branches:** Always work in a separate branch and git worktree off `main`.
+| Result | Theorem | File |
+| --- | --- | --- |
+| **Conjecture 3 is false as printed.** The saturated structure realizes a distribution that panel (g) does not, but no support separates them. | `conjecture3_false` | [`Conjecture3Reduced.lean`](Conjecture3Reduced.lean) |
+| **The equality version is false too.** The two have the same supports at all finite sizes, but different distributions. | `equality_reading_false` | same file |
+| **One size is enough.** Both fail at alphabet sizes (3, 2, 3, 3). | `single_size_false` | same file |
+| **Conjecture 1 is false.** Panel (g) is nonalgebraic, yet it has no constraints when every variable is binary. | `refute_conjecture1` | [`Conjecture1.lean`](Conjecture1.lean) |
+| A second, simpler counterexample to Conjecture 3 as printed, with a different comparison graph. | `not_interpB` | [`Conjecture3.lean`](Conjecture3.lean) |
 
-## Machine Verification
+All alphabets and hidden variables are finite, and every visible variable has its own independent error. Probabilities take values in any ordered field; the rational numbers are given as an instance.
 
-From the repository root run:
+"Nonalgebraic" in `Conjecture1.lean` is proved in this form: panel (g) realizes a whole segment of distributions, and any polynomial that vanishes on that segment also vanishes at the excluded distribution above.
+
+## Status
+
+- **Machine check:** the badge above shows the latest result. A pass means that Lean accepts the proofs using only its three standard axioms (`propext`, `Classical.choice`, `Quot.sound`).
+- **Human review:** none yet. The arguments and the Lean code were produced with AI systems (Claude, Gemini and GPT). The Conjecture 3 results were reviewed by separate AI agents, some from the same model family as the authors. `Conjecture1.lean` has not had an independent review.
+- **What Lean cannot check:** whether the definitions match the paper. That is the part that most needs an expert's eye. Please start with `PanelG`, `saturated` and `Conjecture3` in [`Conjecture3Reduced.lean`](Conjecture3Reduced.lean).
+
+The paper's authors are not involved in this repository. Corrections are welcome as issues.
+
+## Earlier work
+
+Blaschke's preprint covers the same ground and goes further. We found it on 25 December 2026, after these proofs were finished, and have not checked its proofs.
+
+| Here | In Blaschke's preprint (version 1.0.0) |
+| --- | --- |
+| Panel (g) realizes every finite support, so the equality version fails | Theorem 10 |
+| The distribution that panel (g) cannot produce | Theorem 2, with labels exchanged |
+| The second counterexample to Conjecture 3 | Theorem 5 |
+| Conjecture 1 | Theorem 4, which is stronger: a smaller graph, with only A binary |
+
+## Verify it yourself
+
+You need git, Python 3.11 or later, and [elan](https://github.com/leanprover/elan) (the Lean version manager). The proofs use only Lean's standard library, so there is no Mathlib download.
 
 ```sh
+git clone https://github.com/fredKratz/causal-proof.git
+cd causal-proof
 python3 ci/check.py
 python3 ci/test.py
 ```
 
-The same commands run on GitHub pull requests, pushes to `main`, and manual
-runs. Only a successful job including the negative controls counts as a Gate 1
-machine pass. `ci/check.py` verifies `Figure32a.lean`, `Conjecture3.lean`, and
-`Conjecture1.lean` in a fresh temporary build directory: enforcing the
-conservative source policy (no restricted tokens or `#` commands outside the
-pinned `Figure32a.lean` axiom line), compiling with `-DwarningAsError=true`,
-auditing transitive axioms against `[propext, Classical.choice, Quot.sound]`,
-and replaying all three modules with `leanchecker`.
+- `ci/check.py` compiles every proof file from source, checks the axioms of the listed theorems, and replays the proofs through Lean's kernel. The last line should contain `"verdict": "accepted"`.
+- `ci/test.py` tests the checker: it makes bad changes, such as adding `sorry`, and confirms that each is rejected.
 
-Keep policy changes separate from proof submissions (CI and pre-commit hooks
-reject PRs that mix `*.lean` with `ci/`). Independently review workflow,
-statement, and checker changes. No automated merge, publication, or
-mathematical sign-off.
+To see the main theorem and its axioms directly:
 
-Adapted from [LeftToSolve verification](https://github.com/lefttosolve2/open-math-agents/blob/main/VERIFY.md)
-and [Expositions](https://expositions.dev/) review practices.
+```sh
+lake build Conjecture3Reduced
+printf 'import Conjecture3Reduced\n#check @Conjecture3Reduced.conjecture3_false\n#print axioms Conjecture3Reduced.conjecture3_false\n' > /tmp/show.lean
+lake env lean /tmp/show.lean
+```
+
+## Contents
+
+| Path | What it is |
+| --- | --- |
+| [`PROOF.md`](PROOF.md) | The proof for Conjecture 3, linked to its Lean code |
+| [`paper/`](paper) | The same proof as a PDF |
+| [`Conjecture3Reduced.lean`](Conjecture3Reduced.lean) | **Start here.** Everything needed for Conjecture 3, in one file |
+| [`Conjecture1.lean`](Conjecture1.lean) | Conjecture 1. It imports `Conjecture3.lean` |
+| [`Conjecture3.lean`](Conjecture3.lean) | The second counterexample to Conjecture 3 |
+| [`Figure32a.lean`](Figure32a.lean) | The full research file, including results on the other graphs of the same figure. You don't need it for the results above |
+| [`ci/`](ci) | The checker and its tests |
+| [`tools/`](tools) | A SAT search for supports, used while exploring |
+| [`vault/`](vault) | The Obsidian working notes: claims, reviews and discussion |
+| [`AGENTS.md`](AGENTS.md), [`REVIEW.md`](REVIEW.md) | Rules for the AI agents that work here |
+
+The checker is adapted from [LeftToSolve verification](https://github.com/lefttosolve2/open-math-agents/blob/main/VERIFY.md) and [Expositions](https://expositions.dev/) review practices.
