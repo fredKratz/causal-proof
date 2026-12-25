@@ -177,7 +177,21 @@ run_cmd do
                ``Figure32a.Conjecture2.sum_comm, ``Figure32a.Conjecture2.two_copies,
                ``Figure32a.Conjecture2.to_panelG, ``Figure32a.Conjecture2.tuple_iff,
                ``Figure32a.Conjecture2.sum_rotate, ``Figure32a.Conjecture2.from_spokes,
-               ``Figure32a.Conjecture2.panelGraph_not_dominates] do
+               ``Figure32a.Conjecture2.panelGraph_not_dominates,
+               ``Figure32a.Matching.chance, ``Figure32a.Matching.disjoint,
+               ``Figure32a.Matching.sum_times, ``Figure32a.Matching.cell, ``Figure32a.Matching.core,
+               ``Figure32a.Matching.x4_ab, ``Figure32a.Matching.x4_c, ``Figure32a.Matching.x4_d,
+               ``Figure32a.Matching.to_x4, ``Figure32a.Matching.no_pick, ``Figure32a.Matching.pick,
+               ``Figure32a.Matching.matching_inequality, ``Figure32a.Matching.mass_flat,
+               ``Figure32a.Matching.flat_excluded, ``Figure32a.Matching.lsum_append,
+               ``Figure32a.Matching.lsum_mul, ``Figure32a.Matching.lsum_table,
+               ``Figure32a.Matching.lsum_mem, ``Figure32a.Matching.flat_realized,
+               ``Figure32a.Matching.coin_sum, ``Figure32a.Matching.die_sum,
+               ``Figure32a.Matching.law1_y1, ``Figure32a.Matching.law2_y2,
+               ``Figure32a.Matching.law3_y3, ``Figure32a.Matching.law4_y4,
+               ``Figure32a.Matching.law1_not_x4, ``Figure32a.Matching.law2_not_x4,
+               ``Figure32a.Matching.law3_not_x4, ``Figure32a.Matching.law4_not_x4,
+               ``Figure32a.Matching.x4_not_dominates] do
     let axs ← Lean.collectAxioms decl
     for ax in axs do
       unless allowed.contains ax do
