@@ -1,7 +1,7 @@
 """Negative tests never edit the working proof."""
 import subprocess, tempfile, shutil, sys
 sys.dont_write_bytecode = True
-from check import P, validate, Reject, Inconclusive, audit, proof
+from check import P, validate, Reject, Inconclusive, audit, audit_decls, proof
 
 source = proof.read_text()
 for token in ["sorry","admit","sorryAx","native_decide","axiom","unsafe","set_option"]:
@@ -27,6 +27,9 @@ for command in ['#eval IO.FS.writeFile "Audit.lean" "import Figure32a\\n"', "#ex
         assert "restricted" in str(exc), exc
     else:
         raise RuntimeError("accepted " + command)
+# A declaration whose name contains "do" must not cut the audit list short.
+listed = audit_decls("for decl in [``Figure32a.x_dominates, ``Figure32a.y] do\n  ``Figure32a.z")
+assert listed == ["Figure32a.x_dominates","Figure32a.y"], listed
 print("Source policy and statement negative tests passed",flush=True)
 
 # Deliberately bypass source policy. The Lean dependency audit must still fail.
