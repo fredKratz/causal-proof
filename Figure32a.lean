@@ -11187,3 +11187,185 @@ theorem panelG_not_dominates_spokes :
     Interpretations.enum_bool,enum_five,enum_five,fun h => swap_excluded (h swap swap_realized)⟩
 
 end Figure32a.SwapLaw
+
+-- Conjecture 2 of arXiv:2502.07891v3, stated for all marginalized DAGs (claim C20).
+-- This block states the conjecture and checks the definitions. It does not decide it.
+namespace Figure32a.Conjecture2
+open Lean.Grind Both Paper Refute
+
+-- A marginalized DAG on n visible nodes: an acyclic arrow relation and a simplicial
+-- complex of node sets that may share a latent.
+structure MDAG (n : Nat) where
+  edge : Fin n → Fin n → Prop
+  acyclic : ∃ rank : Fin n → Nat, ∀ i j, edge i j → rank i < rank j
+  face : (Fin n → Prop) → Prop
+  single : ∀ i, face fun j => j = i
+  nonempty : ∀ S, face S → ∃ i, S i
+  down : ∀ S T, face S → (∀ i, T i → S i) → (∃ i, T i) → face T
+
+-- Expectation over m independent finite sources.
+def expect {K : Type} [Field K] [LE K] :
+    (m : Nat) → (Z : Fin m → Type) → ((l : Fin m) → Source K (Z l)) →
+      (((l : Fin m) → Z l) → K) → K
+  | 0, _, _, f => f fun l => l.elim0
+  | m + 1, Z, s, f => (s 0).sum fun z =>
+      expect m (fun l => Z l.succ) (fun l => s l.succ) fun r => f fun l => Fin.cases z r l
+
+-- A causal model for G: finitely many independent finite latents, each read only by the
+-- nodes of a face, and one function per node of its latents and its parents. Private
+-- errors are the latents on one-node faces.
+structure Mechanism {n : Nat} (K : Type) [Field K] [LE K] (G : MDAG n) (X : Fin n → Type) where
+  m : Nat
+  Z : Fin m → Type
+  source : (l : Fin m) → Source K (Z l)
+  reads : Fin m → Fin n → Prop
+  is_face : ∀ l, G.face (reads l)
+  f : (i : Fin n) → ((l : Fin m) → reads l i → Z l) → ((j : Fin n) → G.edge j i → X j) → X i
+
+section
+variable {K : Type} [Field K] [LE K] {n : Nat}
+
+-- The chance that x solves every structural equation. As the arrows are acyclic, each
+-- value of the latents has exactly one solution (`solution_exists`, `solution_unique`).
+noncomputable def Mechanism.law {G : MDAG n} {X : Fin n → Type} (M : Mechanism K G X)
+    (x : (i : Fin n) → X i) : K :=
+  expect M.m M.Z M.source fun z => ind (∀ i, M.f i (fun l _ => z l) (fun j _ => x j) = x i)
+
+def Realizes (K : Type) [Field K] [LE K] (G : MDAG n) (X : Fin n → Type)
+    (p : ((i : Fin n) → X i) → K) : Prop :=
+  ∃ M : Mechanism K G X, ∀ x, M.law x = p x
+
+-- Observational dominance: at all finite alphabets, every law of H is a law of G.
+def Dominates (K : Type) [Field K] [LE K] (G H : MDAG n) : Prop :=
+  ∀ X : Fin n → Type, (∀ i, Interpretations.Enum (X i)) →
+    ∀ p, Realizes K H X p → Realizes K G X p
+
+def Equivalent (K : Type) [Field K] [LE K] (G H : MDAG n) : Prop :=
+  Dominates K G H ∧ Dominates K H G
+
+def Strict (K : Type) [Field K] [LE K] (G H : MDAG n) : Prop :=
+  Dominates K G H ∧ ¬ Dominates K H G
+
+-- Structural dominance: H arises from G by removing arrows and faces.
+def Structural (G H : MDAG n) : Prop :=
+  (∀ i j, H.edge i j → G.edge i j) ∧ ∀ S, H.face S → G.face S
+
+-- A sequence in which each step is an equivalence or a structural dominance.
+inductive Chain (K : Type) [Field K] [LE K] : MDAG n → MDAG n → Prop where
+  | refl (G) : Chain K G G
+  | equivalent {G H J} : Equivalent K G H → Chain K H J → Chain K G J
+  | structural {G H J} : Structural G H → Chain K H J → Chain K G J
+
+-- Conjecture 2 at n visible nodes, and in general. K is meant to be an ordered field;
+-- the paper uses the real numbers.
+def Conjecture2At (K : Type) [Field K] [LE K] (n : Nat) : Prop :=
+  ∀ G H : MDAG n, Strict K G H → Chain K G H
+
+def Conjecture2 (K : Type) [Field K] [LE K] : Prop := ∀ n, Conjecture2At K n
+
+-- Checks of the definitions.
+
+theorem dominates_refl (G : MDAG n) : Dominates K G G := fun _ _ _ h => h
+
+theorem dominates_trans {G H J : MDAG n} (a : Dominates K G H) (b : Dominates K H J) :
+    Dominates K G J := fun X e p h => a X e p (b X e p h)
+
+-- Lemma 3 of the paper: structural dominance implies observational dominance.
+theorem structural_dominates {G H : MDAG n} (s : Structural G H) : Dominates K G H := by
+  rintro X _ p ⟨M,hM⟩
+  exact ⟨⟨M.m,M.Z,M.source,M.reads,fun l => s.2 _ (M.is_face l),
+    fun i z x => M.f i z fun j e => x j (s.1 j i e)⟩,hM⟩
+
+-- The converse of the conjecture holds: every chain gives a dominance.
+theorem chain_dominates {G H : MDAG n} (c : Chain K G H) : Dominates K G H := by
+  induction c with
+  | refl G => exact dominates_refl G
+  | equivalent e _ ih => exact dominates_trans e.1 ih
+  | structural s _ ih => exact dominates_trans (structural_dominates s) ih
+
+-- So the conjecture says exactly that dominance and chains coincide.
+theorem conjecture2_iff : Conjecture2At K n ↔
+    ∀ G H : MDAG n, Dominates K G H ↔ Chain K G H := by
+  constructor
+  · intro h G H
+    refine ⟨fun d => ?_,chain_dominates⟩
+    by_cases b : Dominates K H G
+    · exact .equivalent ⟨d,b⟩ (.refl H)
+    · exact h G H ⟨d,b⟩
+  · exact fun h G H s => (h G H).mp s.1
+
+-- What a refutation needs: a dominance with no chain.
+theorem refutes {G H : MDAG n} (d : Dominates K G H) (c : ¬ Chain K G H) :
+    ¬ Conjecture2 K := fun h => c ((conjecture2_iff.mp (h n) G H).mp d)
+
+-- The structural equations determine the visible values.
+theorem solution_unique {G : MDAG n} {X : Fin n → Type} (M : Mechanism K G X)
+    (z : (l : Fin M.m) → M.Z l) (x y : (i : Fin n) → X i)
+    (hx : ∀ i, M.f i (fun l _ => z l) (fun j _ => x j) = x i)
+    (hy : ∀ i, M.f i (fun l _ => z l) (fun j _ => y j) = y i) : x = y := by
+  obtain ⟨rank,h⟩ := G.acyclic
+  have key : ∀ r i, rank i < r → x i = y i := by
+    intro r
+    induction r with
+    | zero => intro i hi; omega
+    | succ r ih =>
+      intro i hi
+      rw [← hx i,← hy i]
+      congr 1
+      funext j e
+      exact ih j (by have := h j i e; omega)
+  funext i
+  exact key _ i (Nat.lt_succ_self _)
+
+theorem bounded : ∀ {n : Nat} (rank : Fin n → Nat), ∃ b, ∀ i, rank i < b
+  | 0, _ => ⟨0,fun i => i.elim0⟩
+  | n + 1, rank => by
+    obtain ⟨b,h⟩ := bounded fun i : Fin n => rank i.succ
+    refine ⟨b + rank 0 + 1,fun i => ?_⟩
+    refine Fin.cases (by omega) (fun j => ?_) i
+    have := h j; omega
+
+theorem solution_exists {G : MDAG n} {X : Fin n → Type} (M : Mechanism K G X)
+    (z : (l : Fin M.m) → M.Z l) :
+    ∃ x : (i : Fin n) → X i, ∀ i, M.f i (fun l _ => z l) (fun j _ => x j) = x i := by
+  obtain ⟨rank,h⟩ := G.acyclic
+  have ne : ∀ r i, rank i < r → Nonempty (X i) := by
+    intro r
+    induction r with
+    | zero => intro i hi; omega
+    | succ r ih =>
+      intro i hi
+      have p : ∀ j, G.edge j i → Nonempty (X j) :=
+        fun j e => ih j (by have := h j i e; omega)
+      exact ⟨M.f i (fun l _ => z l) fun j e => Classical.choice (p j e)⟩
+  have key : ∀ r, ∃ x : (i : Fin n) → X i, ∀ i, rank i < r →
+      M.f i (fun l _ => z l) (fun j _ => x j) = x i := by
+    intro r
+    induction r with
+    | zero => exact ⟨fun i => Classical.choice (ne _ i (Nat.lt_succ_self _)),fun i hi => by omega⟩
+    | succ r ih =>
+      obtain ⟨x,hx⟩ := ih
+      let y : (i : Fin n) → X i := fun i =>
+        if rank i < r then x i else M.f i (fun l _ => z l) fun j _ => x j
+      refine ⟨y,fun i hi => ?_⟩
+      have e : (fun (j : Fin n) (_ : G.edge j i) => y j) = fun j _ => x j := by
+        funext j e
+        have : rank j < r := by have := h j i e; omega
+        simp only [y,this,if_true]
+      rw [e]
+      by_cases q : rank i < r
+      · simp only [y,q,if_true]; exact hx i q
+      · simp only [y,q,if_false]
+  obtain ⟨b,hb⟩ := bounded rank
+  obtain ⟨x,hx⟩ := key b
+  exact ⟨x,fun i => hx i (hb i)⟩
+
+theorem expect_one : ∀ (m : Nat) (Z : Fin m → Type) (s : (l : Fin m) → Source K (Z l)),
+    expect m Z s (fun _ => 1) = 1
+  | 0, _, _ => rfl
+  | m + 1, Z, s => by
+    simp only [expect,expect_one m]
+    exact sum_one _
+
+end
+end Figure32a.Conjecture2
