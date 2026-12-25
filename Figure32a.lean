@@ -11256,12 +11256,17 @@ inductive Chain (K : Type) [Field K] [LE K] : MDAG n → MDAG n → Prop where
   | equivalent {G H J} : Equivalent K G H → Chain K H J → Chain K G J
   | structural {G H J} : Structural G H → Chain K H J → Chain K G J
 
--- Conjecture 2 at n visible nodes, and in general. K is meant to be an ordered field;
--- the paper uses the real numbers.
-def Conjecture2At (K : Type) [Field K] [LE K] (n : Nat) : Prop :=
+-- Conjecture 2 at n visible nodes, and in general, over an ordered field K. The order
+-- instances are required because without them there may be no sources at all, and the
+-- statement would hold for no good reason. The paper uses the real numbers; no
+-- equivalence between different fields is claimed. Latents are finite here, while the
+-- paper allows any latents and cites a reduction to finite ones, not formalized here.
+def Conjecture2At (K : Type) [Field K] [LE K] [LT K] [Std.IsLinearOrder K]
+    [Std.LawfulOrderLT K] [OrderedRing K] (n : Nat) : Prop :=
   ∀ G H : MDAG n, Strict K G H → Chain K G H
 
-def Conjecture2 (K : Type) [Field K] [LE K] : Prop := ∀ n, Conjecture2At K n
+def Conjecture2 (K : Type) [Field K] [LE K] [LT K] [Std.IsLinearOrder K]
+    [Std.LawfulOrderLT K] [OrderedRing K] : Prop := ∀ n, Conjecture2At K n
 
 -- Checks of the definitions.
 
@@ -11284,7 +11289,8 @@ theorem chain_dominates {G H : MDAG n} (c : Chain K G H) : Dominates K G H := by
   | structural s _ ih => exact dominates_trans (structural_dominates s) ih
 
 -- So the conjecture says exactly that dominance and chains coincide.
-theorem conjecture2_iff : Conjecture2At K n ↔
+theorem conjecture2_iff [LT K] [Std.IsLinearOrder K]
+    [Std.LawfulOrderLT K] [OrderedRing K] : Conjecture2At K n ↔
     ∀ G H : MDAG n, Dominates K G H ↔ Chain K G H := by
   constructor
   · intro h G H
@@ -11295,7 +11301,9 @@ theorem conjecture2_iff : Conjecture2At K n ↔
   · exact fun h G H s => (h G H).mp s.1
 
 -- What a refutation needs: a dominance with no chain.
-theorem refutes {G H : MDAG n} (d : Dominates K G H) (c : ¬ Chain K G H) :
+theorem refutes [LT K] [Std.IsLinearOrder K]
+    [Std.LawfulOrderLT K] [OrderedRing K]
+    {G H : MDAG n} (d : Dominates K G H) (c : ¬ Chain K G H) :
     ¬ Conjecture2 K := fun h => c ((conjecture2_iff.mp (h n) G H).mp d)
 
 -- The structural equations determine the visible values.
