@@ -10746,3 +10746,974 @@ theorem every_finite_support (S : Assignment X → Prop) (l : List (Assignment X
     exact ⟨fun _ => ⟨j,hj⟩,diag ⟨j,hj⟩⟩
 
 end Figure32a.PanelGCases
+
+-- Claim C22 (Conjecture 2). Panel (g) does not dominate the graph with no arrows in
+-- which a shares one latent with each of b, c and d. The separating law: b is a fair
+-- coin, c and d are uniform on five values, all three are independent, and
+-- a = (c,d) when b = false, a = (d,c) when b = true.
+namespace Figure32a.SwapLaw
+open Lean.Grind Both Paper Refute
+
+variable {K : Type} [Field K] [LE K] [LT K] [Std.IsLinearOrder K]
+  [Std.LawfulOrderLT K] [OrderedRing K]
+
+-- No arrows; latents P {a,b}, Q {a,c}, R {a,d}; a private error at every node.
+structure Spokes (K α β γ δ : Type) [Field K] [LE K] where
+  P : Type
+  Q : Type
+  R : Type
+  EA : Type
+  EB : Type
+  EC : Type
+  ED : Type
+  p : Source K P
+  q : Source K Q
+  r : Source K R
+  ea : Source K EA
+  eb : Source K EB
+  ec : Source K EC
+  ed : Source K ED
+  A : P → Q → R → EA → α
+  B : P → EB → β
+  C : Q → EC → γ
+  D : R → ED → δ
+
+def Spokes.law {α β γ δ : Type} [DecidableEq α] [DecidableEq β] [DecidableEq γ] [DecidableEq δ]
+    (m : Spokes K α β γ δ) (x : α × β × γ × δ) : K :=
+  m.p.sum fun p => m.q.sum fun q => m.r.sum fun r => m.ea.sum fun i => m.eb.sum fun j =>
+    m.ec.sum fun k => m.ed.sum fun l =>
+      if (m.A p q r i,m.B p j,m.C q k,m.D r l) = x then 1 else 0
+
+def spokes : Interpretations.Model K := fun α β γ δ _ _ _ _ p =>
+  ∃ m : Spokes K α β γ δ, ∀ x, m.law x = p x
+
+abbrev Label := Fin 5 × Fin 5
+
+def Good : Label × Bool × Fin 5 × Fin 5 → Prop
+  | (a,false,c,d) => a = (c,d)
+  | (a,true,c,d) => a = (d,c)
+
+instance : DecidablePred Good := fun ⟨a,b,c,d⟩ => by
+  cases b <;> (simp only [Good]; infer_instance)
+
+def swap (x : Label × Bool × Fin 5 × Fin 5) : K := if Good x then 1/50 else 0
+
+def five : List (Fin 5) := [0,1,2,3,4]
+
+def fifth : Source K (Fin 5) :=
+  ⟨five,fun _ => 1/5,by intro; grind,by simp only [five,weighted]; grind⟩
+
+theorem fifth_point (c : Fin 5) : (fifth (K := K)).sum (fun x => ind (x = c)) = 1/5 := by
+  have e : ∀ c : Fin 5, c = 0 ∨ c = 1 ∨ c = 2 ∨ c = 3 ∨ c = 4 := by decide
+  simp only [Source.sum,fifth,five,weighted]
+  rcases e c with rfl | rfl | rfl | rfl | rfl <;> simp [ind] <;> grind
+
+theorem half_point (b : Bool) : (Alphabets.half (K := K)).sum (fun x => ind (x = b)) = 1/2 := by
+  simp only [Source.sum,Alphabets.half,weighted]
+  cases b <;> simp [ind] <;> grind
+
+def swapModel : Spokes K Label Bool (Fin 5) (Fin 5) :=
+  ⟨Bool,Fin 5,Fin 5,Unit,Unit,Unit,Unit,Alphabets.half,fifth,fifth,ThreeNode.unit,
+    ThreeNode.unit,ThreeNode.unit,ThreeNode.unit,
+    fun b c d _ => if b then (d,c) else (c,d),fun b _ => b,fun c _ => c,fun d _ => d⟩
+
+theorem swap_realized : spokes (K := K) Label Bool (Fin 5) (Fin 5) swap := by
+  refine ⟨swapModel,?_⟩
+  rintro ⟨a,b,c,d⟩
+  have e : ∀ b' c' d', (ind (((if b' = true then (d',c') else (c',d')),b',c',d') = (a,b,c,d)) : K) =
+      swap (a,b,c,d) * 50 * (ind (d' = d) * (ind (c' = c) * ind (b' = b))) := by
+    intro b' c' d'
+    by_cases hb : b' = b
+    · by_cases hc : c' = c
+      · by_cases hd : d' = d
+        · subst hb; subst hc; subst hd
+          rw [ind_true rfl,ind_true rfl,ind_true rfl]
+          by_cases g : Good (a,b',c',d')
+          · have : ((if b' = true then (d',c') else (c',d')),b',c',d') = (a,b',c',d') := by
+              cases b' <;> simp only [Good] at g <;> simp [g]
+            rw [ind_true this]; simp only [swap,g,if_true]; grind
+          · have : ¬ ((if b' = true then (d',c') else (c',d')),b',c',d') = (a,b',c',d') := by
+              intro h; apply g
+              have := congrArg Prod.fst h
+              cases b' <;> simp at this <;> simp [Good,this]
+            rw [ind_false this]; simp only [swap,g,if_false]; grind
+        · rw [ind_false hd,ind_false fun h => hd (congrArg (fun z => z.2.2.2) h)]; grind
+      · rw [ind_false hc,ind_false fun h => hc (congrArg (fun z => z.2.2.1) h)]; grind
+    · rw [ind_false hb,ind_false fun h => hb (congrArg (fun z => z.2.1) h)]; grind
+  show (Alphabets.half.sum fun b' : Bool => fifth.sum fun c' => fifth.sum fun d' =>
+    ThreeNode.unit.sum fun _ => ThreeNode.unit.sum fun _ => ThreeNode.unit.sum fun _ =>
+      ThreeNode.unit.sum fun _ => if ((if b' = true then (d',c') else (c',d')),b',c',d') =
+        (a,b,c,d) then (1:K) else 0) = _
+  simp only [unit_sum,ite_ind]
+  simp only [e,sum_mul,sum_mul_right,fifth_point,half_point]
+  grind
+
+section counting
+variable {X : Type}
+
+-- Plain sums over a list.
+def lsum (xs : List X) (f : X → K) : K := weighted (fun _ => 1) xs f
+
+theorem lsum_le (xs : List X) (f g : X → K) (h : ∀ x ∈ xs, f x ≤ g x) :
+    lsum xs f ≤ lsum xs g :=
+  weighted_le _ (fun _ => by grind) _ _ _ fun x hx _ => h x hx
+
+omit [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem lsum_swap {Z : Type} (s : Source K Z) (xs : List X) (g : X → Z → K) :
+    lsum xs (fun x => s.sum (g x)) = s.sum fun z => lsum xs fun x => g x z := by
+  induction xs with
+  | nil => simp only [lsum,weighted,sum_const]
+  | cons x xs ih =>
+    simp only [lsum,weighted] at ih ⊢
+    rw [ih,sum_add,sum_mul]
+
+theorem at_most_zero (xs : List X) (P : X → Prop) (h : ∀ x ∈ xs, ¬ P x) :
+    lsum xs (fun x => (ind (P x) : K)) ≤ 0 := by
+  induction xs with
+  | nil => simp only [lsum,weighted]; grind
+  | cons x xs ih =>
+    have t := ih fun y hy => h y (List.mem_cons_of_mem _ hy)
+    have z : (ind (P x) : K) = 0 := ind_false (h x List.mem_cons_self)
+    simp only [lsum,weighted] at t ⊢
+    rw [z]; grind
+
+theorem at_most_one (xs : List X) (nd : xs.Nodup) (P : X → Prop)
+    (h : ∀ x ∈ xs, ∀ y ∈ xs, P x → P y → x = y) :
+    lsum xs (fun x => (ind (P x) : K)) ≤ 1 := by
+  induction xs with
+  | nil => simp only [lsum,weighted]; grind
+  | cons x xs ih =>
+    have nx := List.nodup_cons.mp nd
+    by_cases p : P x
+    · have t := at_most_zero (K := K) xs P fun y hy q =>
+        nx.1 (h x List.mem_cons_self y (List.mem_cons_of_mem _ hy) p q ▸ hy)
+      simp only [lsum,weighted] at t ⊢
+      rw [ind_true p]; grind
+    · have t := ih nx.2 fun y hy z hz =>
+        h y (List.mem_cons_of_mem _ hy) z (List.mem_cons_of_mem _ hz)
+      simp only [lsum,weighted] at t ⊢
+      rw [ind_false p]; grind
+
+theorem at_most_two (xs : List X) (nd : xs.Nodup) (P : X → Prop)
+    (h : ∀ x y z, P x → P y → P z → x = y ∨ x = z ∨ y = z) :
+    lsum xs (fun x => (ind (P x) : K)) ≤ 2 := by
+  induction xs with
+  | nil => simp only [lsum,weighted]; grind
+  | cons x xs ih =>
+    have nx := List.nodup_cons.mp nd
+    by_cases p : P x
+    · have t := at_most_one (K := K) xs nx.2 P fun y hy z hz q r => by
+        rcases h x y z p q r with e | e | e
+        · exact absurd (e ▸ hy) nx.1
+        · exact absurd (e ▸ hz) nx.1
+        · exact e
+      simp only [lsum,weighted] at t ⊢
+      rw [ind_true p]; grind
+    · have t := ih nx.2
+      simp only [lsum,weighted] at t ⊢
+      rw [ind_false p]; grind
+
+-- The two-variable mean inequality at the scale needed below, without roots.
+theorem mean (r q : K) (hr : 0 ≤ r) (hq : 0 ≤ q) (h : 1 ≤ 25 * (r * q)) :
+    4/5 ≤ 4 * r + q := by
+  apply Classical.byContradiction
+  intro no
+  have sq : ∀ t : K, 0 ≤ t * t := by
+    intro t
+    by_cases p : 0 ≤ t
+    · exact OrderedRing.mul_nonneg p p
+    · have := OrderedRing.mul_nonneg (by grind : 0 ≤ -t) (by grind : 0 ≤ -t)
+      grind
+  have s := sq (4 * r - q)
+  have m := OrderedRing.mul_nonneg (by grind : 0 ≤ 4/5 - (4 * r + q))
+    (by grind : 0 ≤ 4/5 + (4 * r + q))
+  have pos : (0:K) < 4/5 - (4 * r + q) := by grind
+  have m' := OrderedRing.mul_pos pos (by grind : 0 < 4/5 + (4 * r + q))
+  have e1 : (4/5 - (4 * r + q)) * (4/5 + (4 * r + q)) =
+      16/25 - (4 * r - q) * (4 * r - q) - 16 * (r * q) := by grind
+  rw [e1] at m'
+  generalize (4 * r - q) * (4 * r - q) = x at *
+  generalize r * q = y at *
+  grind
+
+end counting
+
+section exclusion
+variable {U V W L : Type} (su : Source K U) (sv : Source K V) (sw : Source K W)
+
+-- Two fair coins that never both show the side s always differ.
+theorem opposite (p q : W → Bool) (hp : 2 * sw.sum (fun w => (ind (p w = false) : K)) = 1)
+    (hq : 2 * sw.sum (fun w => (ind (q w = false) : K)) = 1) (s : Bool)
+    (h : ∀ w, Live sw w → ¬ (p w = s ∧ q w = s)) (w : W) (hw : Live sw w) : p w ≠ q w := by
+  have zero : sw.sum (fun w => ind (p w = q w)) = (0:K) := by
+    have ad := sum_add sw (fun w => (ind (p w = false) : K)) (fun w => ind (q w = false))
+    cases s
+    · have e := sum_add sw (fun w => (ind (p w = q w) : K))
+        (fun w => ind (p w = false) + ind (q w = false))
+      have one : sw.sum (fun w => ind (p w = q w) +
+          (ind (p w = false) + ind (q w = false))) = (1:K) := by
+        rw [← sum_one sw]
+        refine sum_congr _ _ _ fun w hw => ?_
+        have := h w hw
+        cases a : p w <;> cases b : q w <;> simp [a,b] at this <;> simp [ind] <;> grind
+      grind
+    · have e := sum_add sw (fun w => (ind (p w = q w) : K)) (fun _ => (1:K))
+      have one : sw.sum (fun w => ind (p w = q w) + (1:K)) =
+          sw.sum (fun w => ind (p w = false) + ind (q w = false)) := by
+        refine sum_congr _ _ _ fun w hw => ?_
+        have := h w hw
+        cases a : p w <;> cases b : q w <;> simp [a,b] at this <;> simp [ind] <;> grind
+      rw [sum_one] at e
+      grind
+  intro eq
+  have := (sum_live_iff sw (fun w => (ind (p w = q w) : K)) fun _ => ind_nonneg _).mpr
+    ⟨w,hw,ind_pos.mpr eq⟩
+  grind
+
+-- The mass of a label is at most (chance its column is hit) * (chance its row is hit).
+theorem box (a : U → V → L) (x : L) :
+    (su.sum fun u => sv.sum fun v => (ind (a u v = x) : K)) ≤
+      (sv.sum fun v => ind (∃ u, Live su u ∧ a u v = x)) *
+      (su.sum fun u => ind (∃ v, Live sv v ∧ a u v = x)) := by
+  have e : (sv.sum fun v => (ind (∃ u, Live su u ∧ a u v = x) : K)) *
+      (su.sum fun u => ind (∃ v, Live sv v ∧ a u v = x)) =
+      su.sum fun u => sv.sum fun v =>
+        ind (∃ v, Live sv v ∧ a u v = x) * ind (∃ u, Live su u ∧ a u v = x) := by
+    simp only [sum_mul,sum_mul_right]; grind
+  rw [e]
+  refine sum_le _ _ _ fun u hu => sum_le _ _ _ fun v hv => ?_
+  by_cases h : a u v = x
+  · rw [ind_true h,ind_true ⟨v,hv,h⟩,ind_true ⟨u,hu,h⟩]; grind
+  · rw [ind_false h]
+    exact OrderedRing.mul_nonneg (ind_nonneg _) (ind_nonneg _)
+
+-- No 25 labels of mass 1/25: a fixed v allows at most two labels, and a fixed u at
+-- most two for each first coordinate.
+theorem no_table (a : U → V → Label)
+    (mass : ∀ x, 25 * (su.sum fun u => sv.sum fun v => (ind (a u v = x) : K)) = 1)
+    (thin : ∀ v, Live sv v → ∀ x y z, (∃ u, Live su u ∧ a u v = x) →
+      (∃ u, Live su u ∧ a u v = y) → (∃ u, Live su u ∧ a u v = z) → x = y ∨ x = z ∨ y = z)
+    (wide : ∀ u, Live su u → ∀ i j k l : Fin 5, (∃ v, Live sv v ∧ a u v = (i,j)) →
+      (∃ v, Live sv v ∧ a u v = (i,k)) → (∃ v, Live sv v ∧ a u v = (i,l)) →
+      j = k ∨ j = l ∨ k = l) : False := by
+  let q : Label → K := fun x => sv.sum fun v => ind (∃ u, Live su u ∧ a u v = x)
+  let r : Label → K := fun x => su.sum fun u => ind (∃ v, Live sv v ∧ a u v = x)
+  let g : Fin 5 → Fin 5 → K := fun i j => 4 * q (i,j) + r (i,j)
+  have low : ∀ i j, 4/5 ≤ g i j := by
+    intro i j
+    refine mean _ _ (sum_ind_nonneg _ _ fun _ => ind_nonneg _)
+      (sum_ind_nonneg _ _ fun _ => ind_nonneg _) ?_
+    have b := box su sv a (i,j)
+    have m := mass (i,j)
+    show 1 ≤ 25 * (q (i,j) * r (i,j))
+    change _ ≤ q (i,j) * r (i,j) at b
+    generalize q (i,j) * r (i,j) = t at *
+    grind
+  have low' : (20:K) ≤ lsum five fun i => lsum five fun j => g i j := by
+    have := lsum_le (K := K) five (fun _ => lsum five fun _ => 4/5) (fun i => lsum five (g i))
+      fun i _ => lsum_le five _ _ fun j _ => low i j
+    have e : lsum five (fun _ => lsum five fun _ => (4/5 : K)) = 20 := by
+      simp only [lsum,five,weighted]; grind
+    rw [e] at this; exact this
+  have cut : (lsum five fun i => lsum five fun j => g i j) =
+      4 * (lsum (cross five five) q) + lsum five fun i => lsum five fun j => r (i,j) := by
+    simp only [lsum,five,cross,List.flatMap_cons,List.flatMap_nil,List.map_cons,List.map_nil,
+      List.cons_append,List.nil_append,weighted,g]
+    grind
+  have hq : lsum (cross five five) q ≤ 2 := by
+    have e : lsum (cross five five) q = sv.sum fun v => lsum (cross five five) fun x =>
+        (ind (∃ u, Live su u ∧ a u v = x) : K) := lsum_swap _ _ _
+    rw [e,← sum_const sv (2:K)]
+    exact sum_le _ _ _ fun v hv => at_most_two _ (by decide) _ (thin v hv)
+  have hr : (lsum five fun i => lsum five fun j => r (i,j)) ≤ 10 := by
+    have := lsum_le (K := K) five (fun i => lsum five fun j => r (i,j)) (fun _ => 2) fun i _ => by
+      have e : (lsum five fun j => r (i,j)) = su.sum fun u => lsum five fun j =>
+          (ind (∃ v, Live sv v ∧ a u v = (i,j)) : K) := lsum_swap _ _ _
+      rw [e,← sum_const su (2:K)]
+      exact sum_le _ _ _ fun u hu => at_most_two _ (by decide) _ (wide u hu i)
+    have e : lsum five (fun _ => (2:K)) = 10 := by simp only [lsum,five,weighted]; grind
+    rw [e] at this; exact this
+  rw [cut] at low'
+  grind
+
+end exclusion
+
+-- No panel (g) mechanism, with any finite sources, has this law.
+theorem swap_excluded : ¬ panelG (K := K) Label Bool (Fin 5) (Fin 5) swap := by
+  rintro ⟨m,hm⟩
+  let su := prod m.u (prod m.ea m.ed)
+  let sv := prod m.v m.ec
+  let sw := prod m.w m.eb
+  let a : m.U × m.EA × m.ED → m.V × m.EC → Label := fun u v => m.A u.1 v.1 u.2.1
+  let b : Label → m.W × m.EB → Bool := fun x w => m.B x w.1 w.2
+  let c : Bool → m.V × m.EC → m.W × m.EB → Fin 5 := fun y v w => m.C y v.1 w.1 v.2
+  let d : Bool → Fin 5 → m.U × m.EA × m.ED → m.W × m.EB → Fin 5 :=
+    fun y z u w => m.D y z u.1 w.1 u.2.2
+  let out := fun w u v => let x := a u v; let y := b x w; let z := c y v w; (x,y,z,d y z u w)
+  have law : ∀ x, (sw.sum fun w => su.sum fun u => sv.sum fun v => (ind (out w u v = x) : K))
+      = swap x := by
+    intro x
+    rw [← hm x]
+    simp only [sw,su,sv,sum_prod,PanelG.law,ite_ind]
+    rfl
+  have good : ∀ w u v, Live sw w → Live su u → Live sv v → Good (out w u v) := by
+    intro w u v hw hu hv
+    apply Classical.byContradiction
+    intro no
+    have pos : (0:K) < swap (out w u v) := by
+      rw [← law]
+      refine (sum_live_iff _ _ fun _ => sum_ind_nonneg _ _ fun _ => sum_ind_nonneg _ _
+        fun _ => ind_nonneg _).mpr ⟨w,hw,?_⟩
+      refine (sum_live_iff _ _ fun _ => sum_ind_nonneg _ _ fun _ => ind_nonneg _).mpr ⟨u,hu,?_⟩
+      exact (sum_live_iff _ _ fun _ => ind_nonneg _).mpr ⟨v,hv,ind_pos.mpr rfl⟩
+    simp only [swap,no,if_false] at pos
+    grind
+  -- c and d as read off from the label.
+  have readC : ∀ w u v, Live sw w → Live su u → Live sv v →
+      c (b (a u v) w) v w = if b (a u v) w then (a u v).2 else (a u v).1 := by
+    intro w u v hw hu hv
+    have t := good w u v hw hu hv
+    simp only [out] at t
+    revert t
+    cases b (a u v) w <;> intro t <;> simp only [Good] at t <;> rw [t] <;> rfl
+  have readD : ∀ w u v, Live sw w → Live su u → Live sv v → b (a u v) w = false →
+      d false (a u v).1 u w = (a u v).2 := by
+    intro w u v hw hu hv e
+    have t := good w u v hw hu hv
+    have h := readC w u v hw hu hv
+    simp only [out,e,Good] at t h
+    have t2 := congrArg Prod.snd t
+    simp only [h] at t2
+    exact t2.symm
+  let mass : Label → K := fun x => su.sum fun u => sv.sum fun v => ind (a u v = x)
+  have split : ∀ x y, (sw.sum fun w => (ind (b x w = y) : K)) * mass x = 1/50 := by
+    intro x y
+    let t : Label × Bool × Fin 5 × Fin 5 := (x,y,if y then x.2 else x.1,if y then x.1 else x.2)
+    have g : Good t := by cases y <;> simp [t,Good]
+    have e := law t
+    simp only [swap,g,if_true] at e
+    rw [← e,← sum_mul_right]
+    refine sum_congr _ _ _ fun w hw => ?_
+    simp only [mass]
+    rw [← sum_mul]
+    refine sum_congr _ _ _ fun u hu => ?_
+    rw [← sum_mul]
+    refine sum_congr _ _ _ fun v hv => ?_
+    have k := good w u v hw hu hv
+    by_cases hx : a u v = x
+    · by_cases hy : b x w = y
+      · have : out w u v = t := by
+          simp only [out,hx,hy,t] at k ⊢
+          cases y <;> simp only [Good] at k <;> rw [k] <;> rfl
+        rw [ind_true hx,ind_true hy,ind_true this]; grind
+      · have : ¬ out w u v = t := by
+          intro h
+          have h1 := congrArg Prod.fst h
+          have h2 := congrArg (fun z => z.2.1) h
+          simp only [out,t] at h1 h2
+          rw [h1] at h2; exact hy h2
+        rw [ind_false hy,ind_false this]; grind
+    · have : ¬ out w u v = t := fun h => hx (congrArg Prod.fst h)
+      rw [ind_false hx,ind_false this]; grind
+  have both : ∀ x, (sw.sum fun w => (ind (b x w = false) : K)) +
+      (sw.sum fun w => (ind (b x w = true) : K)) = 1 := by
+    intro x
+    rw [← sum_add,← sum_one sw]
+    refine sum_congr _ _ _ fun w _ => ?_
+    cases b x w <;> simp [ind] <;> grind
+  have mass' : ∀ x, 25 * mass x = (1:K) := by
+    intro x
+    have h0 := split x false; have h1 := split x true; have h := both x
+    generalize (sw.sum fun w => (ind (b x w = false) : K)) = p at *
+    generalize (sw.sum fun w => (ind (b x w = true) : K)) = q at *
+    grind
+  have half : ∀ x, 2 * sw.sum (fun w => (ind (b x w = false) : K)) = 1 := by
+    intro x
+    have h0 := split x false; have h := mass' x
+    generalize (sw.sum fun w => (ind (b x w = false) : K)) = p at *
+    grind
+  obtain ⟨w0,hw0⟩ := live_exists sw
+  have three : ∀ x y z, b x w0 ≠ b y w0 → b x w0 ≠ b z w0 → b y w0 ≠ b z w0 → False := by
+    intro x y z
+    cases b x w0 <;> cases b y w0 <;> cases b z w0 <;> simp
+  -- Labels that share v differ in the coordinate that c reads on one of the sides.
+  have col : ∀ v, Live sv v → ∀ x y, (∃ u, Live su u ∧ a u v = x) →
+      (∃ u, Live su u ∧ a u v = y) → x ≠ y → b x w0 ≠ b y w0 := by
+    rintro v hv x y ⟨u,hu,rfl⟩ ⟨u',hu',rfl⟩ ne
+    have key : ∀ s : Bool, (if s then (a u v).2 else (a u v).1) ≠ (if s then (a u' v).2 else (a u' v).1) →
+        b (a u v) w0 ≠ b (a u' v) w0 := by
+      intro s hs
+      refine opposite sw _ _ (half _) (half _) s (fun w hw ⟨p,q⟩ => hs ?_) w0 hw0
+      have h1 := readC w u v hw hu hv
+      have h2 := readC w u' v hw hu' hv
+      rw [p] at h1; rw [q] at h2
+      exact h1.symm.trans h2
+    by_cases e : (a u v).1 = (a u' v).1
+    · exact key true (by simpa using fun e' => ne (Prod.ext e e'))
+    · exact key false (by simpa using e)
+  -- Labels that share u and the first coordinate.
+  have row : ∀ u, Live su u → ∀ i j k : Fin 5, (∃ v, Live sv v ∧ a u v = (i,j)) →
+      (∃ v, Live sv v ∧ a u v = (i,k)) → j ≠ k → b (i,j) w0 ≠ b (i,k) w0 := by
+    rintro u hu i j k ⟨v,hv,e⟩ ⟨v',hv',e'⟩ ne
+    refine opposite sw _ _ (half _) (half _) false (fun w hw ⟨p,q⟩ => ne ?_) w0 hw0
+    have h1 := readD w u v hw hu hv (by rw [e]; exact p)
+    have h2 := readD w u v' hw hu hv' (by rw [e']; exact q)
+    rw [e] at h1; rw [e'] at h2
+    exact h1.symm.trans h2
+  refine no_table su sv a mass' (fun v hv x y z hx hy hz => ?_) fun u hu i j k l hj hk hl => ?_
+  · apply Classical.byContradiction
+    intro no
+    simp only [_root_.not_or] at no
+    exact three x y z (col v hv x y hx hy no.1) (col v hv x z hx hz no.2.1)
+      (col v hv y z hy hz no.2.2)
+  · apply Classical.byContradiction
+    intro no
+    simp only [_root_.not_or] at no
+    exact three _ _ _ (row u hu i j k hj hk no.1) (row u hu i j l hj hl no.2.1)
+      (row u hu i k l hk hl no.2.2)
+
+theorem enum_five_mem : ∀ i : Fin 5, i ∈ five := by decide
+theorem enum_five : Interpretations.Enum (Fin 5) := ⟨five,enum_five_mem⟩
+theorem enum_label : Interpretations.Enum Label := ⟨cross five five,fun ⟨i,j⟩ =>
+  mem_cross (enum_five_mem i) (enum_five_mem j)⟩
+
+-- Panel (g) does not dominate the spokes graph, already at alphabet sizes (25,2,5,5).
+theorem panelG_not_dominates_spokes :
+    ∃ (α β γ δ : Type) (_ : DecidableEq α) (_ : DecidableEq β) (_ : DecidableEq γ)
+      (_ : DecidableEq δ), Interpretations.Enum α ∧ Interpretations.Enum β ∧
+      Interpretations.Enum γ ∧ Interpretations.Enum δ ∧
+      ¬ Interpretations.LawIncl (spokes (K := K)) panelG α β γ δ :=
+  ⟨Label,Bool,Fin 5,Fin 5,inferInstance,inferInstance,inferInstance,inferInstance,enum_label,
+    Interpretations.enum_bool,enum_five,enum_five,fun h => swap_excluded (h swap swap_realized)⟩
+
+end Figure32a.SwapLaw
+
+-- Conjecture 2 of arXiv:2502.07891v3, stated for all marginalized DAGs (claim C20).
+-- This block states the conjecture and checks the definitions. It does not decide it.
+namespace Figure32a.Conjecture2
+open Lean.Grind Both Paper Refute
+
+-- A marginalized DAG on n visible nodes: an acyclic arrow relation and a simplicial
+-- complex of node sets that may share a latent.
+structure MDAG (n : Nat) where
+  edge : Fin n → Fin n → Prop
+  acyclic : ∃ rank : Fin n → Nat, ∀ i j, edge i j → rank i < rank j
+  face : (Fin n → Prop) → Prop
+  single : ∀ i, face fun j => j = i
+  nonempty : ∀ S, face S → ∃ i, S i
+  down : ∀ S T, face S → (∀ i, T i → S i) → (∃ i, T i) → face T
+
+-- Expectation over m independent finite sources.
+def expect {K : Type} [Field K] [LE K] :
+    (m : Nat) → (Z : Fin m → Type) → ((l : Fin m) → Source K (Z l)) →
+      (((l : Fin m) → Z l) → K) → K
+  | 0, _, _, f => f fun l => l.elim0
+  | m + 1, Z, s, f => (s 0).sum fun z =>
+      expect m (fun l => Z l.succ) (fun l => s l.succ) fun r => f fun l => Fin.cases z r l
+
+-- A causal model for G: finitely many independent finite latents, each read only by the
+-- nodes of a face, and one function per node of its latents and its parents. Private
+-- errors are the latents on one-node faces.
+structure Mechanism {n : Nat} (K : Type) [Field K] [LE K] (G : MDAG n) (X : Fin n → Type) where
+  m : Nat
+  Z : Fin m → Type
+  source : (l : Fin m) → Source K (Z l)
+  reads : Fin m → Fin n → Prop
+  is_face : ∀ l, G.face (reads l)
+  f : (i : Fin n) → ((l : Fin m) → reads l i → Z l) → ((j : Fin n) → G.edge j i → X j) → X i
+
+section
+variable {K : Type} [Field K] [LE K] {n : Nat}
+
+-- The chance that x solves every structural equation. As the arrows are acyclic, each
+-- value of the latents has exactly one solution (`solution_exists`, `solution_unique`).
+noncomputable def Mechanism.law {G : MDAG n} {X : Fin n → Type} (M : Mechanism K G X)
+    (x : (i : Fin n) → X i) : K :=
+  expect M.m M.Z M.source fun z => ind (∀ i, M.f i (fun l _ => z l) (fun j _ => x j) = x i)
+
+def Realizes (K : Type) [Field K] [LE K] (G : MDAG n) (X : Fin n → Type)
+    (p : ((i : Fin n) → X i) → K) : Prop :=
+  ∃ M : Mechanism K G X, ∀ x, M.law x = p x
+
+-- Observational dominance: at all finite alphabets, every law of H is a law of G.
+def Dominates (K : Type) [Field K] [LE K] (G H : MDAG n) : Prop :=
+  ∀ X : Fin n → Type, (∀ i, Interpretations.Enum (X i)) →
+    ∀ p, Realizes K H X p → Realizes K G X p
+
+def Equivalent (K : Type) [Field K] [LE K] (G H : MDAG n) : Prop :=
+  Dominates K G H ∧ Dominates K H G
+
+def Strict (K : Type) [Field K] [LE K] (G H : MDAG n) : Prop :=
+  Dominates K G H ∧ ¬ Dominates K H G
+
+-- Structural dominance: H arises from G by removing arrows and faces.
+def Structural (G H : MDAG n) : Prop :=
+  (∀ i j, H.edge i j → G.edge i j) ∧ ∀ S, H.face S → G.face S
+
+-- A sequence in which each step is an equivalence or a structural dominance.
+inductive Chain (K : Type) [Field K] [LE K] : MDAG n → MDAG n → Prop where
+  | refl (G) : Chain K G G
+  | equivalent {G H J} : Equivalent K G H → Chain K H J → Chain K G J
+  | structural {G H J} : Structural G H → Chain K H J → Chain K G J
+
+-- Conjecture 2 at n visible nodes, and in general, over an ordered field K. The order
+-- instances are required because without them there may be no sources at all, and the
+-- statement would hold for no good reason. The paper uses the real numbers; no
+-- equivalence between different fields is claimed. Latents are finite here, while the
+-- paper allows any latents and cites a reduction to finite ones, not formalized here.
+def Conjecture2At (K : Type) [Field K] [LE K] [LT K] [Std.IsLinearOrder K]
+    [Std.LawfulOrderLT K] [OrderedRing K] (n : Nat) : Prop :=
+  ∀ G H : MDAG n, Strict K G H → Chain K G H
+
+def Conjecture2 (K : Type) [Field K] [LE K] [LT K] [Std.IsLinearOrder K]
+    [Std.LawfulOrderLT K] [OrderedRing K] : Prop := ∀ n, Conjecture2At K n
+
+-- Checks of the definitions.
+
+theorem dominates_refl (G : MDAG n) : Dominates K G G := fun _ _ _ h => h
+
+theorem dominates_trans {G H J : MDAG n} (a : Dominates K G H) (b : Dominates K H J) :
+    Dominates K G J := fun X e p h => a X e p (b X e p h)
+
+-- Lemma 3 of the paper: structural dominance implies observational dominance.
+theorem structural_dominates {G H : MDAG n} (s : Structural G H) : Dominates K G H := by
+  rintro X _ p ⟨M,hM⟩
+  exact ⟨⟨M.m,M.Z,M.source,M.reads,fun l => s.2 _ (M.is_face l),
+    fun i z x => M.f i z fun j e => x j (s.1 j i e)⟩,hM⟩
+
+-- The converse of the conjecture holds: every chain gives a dominance.
+theorem chain_dominates {G H : MDAG n} (c : Chain K G H) : Dominates K G H := by
+  induction c with
+  | refl G => exact dominates_refl G
+  | equivalent e _ ih => exact dominates_trans e.1 ih
+  | structural s _ ih => exact dominates_trans (structural_dominates s) ih
+
+-- So the conjecture says exactly that dominance and chains coincide.
+theorem conjecture2_iff [LT K] [Std.IsLinearOrder K]
+    [Std.LawfulOrderLT K] [OrderedRing K] : Conjecture2At K n ↔
+    ∀ G H : MDAG n, Dominates K G H ↔ Chain K G H := by
+  constructor
+  · intro h G H
+    refine ⟨fun d => ?_,chain_dominates⟩
+    by_cases b : Dominates K H G
+    · exact .equivalent ⟨d,b⟩ (.refl H)
+    · exact h G H ⟨d,b⟩
+  · exact fun h G H s => (h G H).mp s.1
+
+-- What a refutation needs: a dominance with no chain.
+theorem refutes [LT K] [Std.IsLinearOrder K]
+    [Std.LawfulOrderLT K] [OrderedRing K]
+    {G H : MDAG n} (d : Dominates K G H) (c : ¬ Chain K G H) :
+    ¬ Conjecture2 K := fun h => c ((conjecture2_iff.mp (h n) G H).mp d)
+
+-- The structural equations determine the visible values.
+theorem solution_unique {G : MDAG n} {X : Fin n → Type} (M : Mechanism K G X)
+    (z : (l : Fin M.m) → M.Z l) (x y : (i : Fin n) → X i)
+    (hx : ∀ i, M.f i (fun l _ => z l) (fun j _ => x j) = x i)
+    (hy : ∀ i, M.f i (fun l _ => z l) (fun j _ => y j) = y i) : x = y := by
+  obtain ⟨rank,h⟩ := G.acyclic
+  have key : ∀ r i, rank i < r → x i = y i := by
+    intro r
+    induction r with
+    | zero => intro i hi; omega
+    | succ r ih =>
+      intro i hi
+      rw [← hx i,← hy i]
+      congr 1
+      funext j e
+      exact ih j (by have := h j i e; omega)
+  funext i
+  exact key _ i (Nat.lt_succ_self _)
+
+theorem bounded : ∀ {n : Nat} (rank : Fin n → Nat), ∃ b, ∀ i, rank i < b
+  | 0, _ => ⟨0,fun i => i.elim0⟩
+  | n + 1, rank => by
+    obtain ⟨b,h⟩ := bounded fun i : Fin n => rank i.succ
+    refine ⟨b + rank 0 + 1,fun i => ?_⟩
+    refine Fin.cases (by omega) (fun j => ?_) i
+    have := h j; omega
+
+theorem solution_exists {G : MDAG n} {X : Fin n → Type} (M : Mechanism K G X)
+    (z : (l : Fin M.m) → M.Z l) :
+    ∃ x : (i : Fin n) → X i, ∀ i, M.f i (fun l _ => z l) (fun j _ => x j) = x i := by
+  obtain ⟨rank,h⟩ := G.acyclic
+  have ne : ∀ r i, rank i < r → Nonempty (X i) := by
+    intro r
+    induction r with
+    | zero => intro i hi; omega
+    | succ r ih =>
+      intro i hi
+      have p : ∀ j, G.edge j i → Nonempty (X j) :=
+        fun j e => ih j (by have := h j i e; omega)
+      exact ⟨M.f i (fun l _ => z l) fun j e => Classical.choice (p j e)⟩
+  have key : ∀ r, ∃ x : (i : Fin n) → X i, ∀ i, rank i < r →
+      M.f i (fun l _ => z l) (fun j _ => x j) = x i := by
+    intro r
+    induction r with
+    | zero => exact ⟨fun i => Classical.choice (ne _ i (Nat.lt_succ_self _)),fun i hi => by omega⟩
+    | succ r ih =>
+      obtain ⟨x,hx⟩ := ih
+      let y : (i : Fin n) → X i := fun i =>
+        if rank i < r then x i else M.f i (fun l _ => z l) fun j _ => x j
+      refine ⟨y,fun i hi => ?_⟩
+      have e : (fun (j : Fin n) (_ : G.edge j i) => y j) = fun j _ => x j := by
+        funext j e
+        have : rank j < r := by have := h j i e; omega
+        simp only [y,this,if_true]
+      rw [e]
+      by_cases q : rank i < r
+      · simp only [y,q,if_true]; exact hx i q
+      · simp only [y,q,if_false]
+  obtain ⟨b,hb⟩ := bounded rank
+  obtain ⟨x,hx⟩ := key b
+  exact ⟨x,fun i => hx i (hb i)⟩
+
+theorem expect_one : ∀ (m : Nat) (Z : Fin m → Type) (s : (l : Fin m) → Source K (Z l)),
+    expect m Z s (fun _ => 1) = 1
+  | 0, _, _ => rfl
+  | m + 1, Z, s => by
+    simp only [expect,expect_one m]
+    exact sum_one _
+
+end
+end Figure32a.Conjecture2
+
+-- Panel (g) and the spokes graph as marginalized DAGs, and claim C22 in the terms of
+-- Conjecture 2. Nodes 0, 1, 2, 3 are a, b, c, d.
+namespace Figure32a.Conjecture2
+open Lean.Grind Both Paper Refute SwapLaw
+
+variable {K : Type} [Field K] [LE K] [LT K] [Std.IsLinearOrder K]
+  [Std.LawfulOrderLT K] [OrderedRing K]
+
+theorem four {P : Fin 4 → Prop} : (∀ i, P i) ↔ P 0 ∧ P 1 ∧ P 2 ∧ P 3 := by
+  constructor
+  · exact fun h => ⟨h 0,h 1,h 2,h 3⟩
+  · rintro ⟨h0,h1,h2,h3⟩ i
+    have e : ∀ i : Fin 4, i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by decide
+    rcases e i with rfl | rfl | rfl | rfl <;> assumption
+
+-- The arrows a→b, b→c, b→d, c→d.
+def gEdge (i j : Fin 4) : Prop :=
+  (i = 0 ∧ j = 1) ∨ (i = 1 ∧ j = 2) ∨ (i = 1 ∧ j = 3) ∨ (i = 2 ∧ j = 3)
+
+-- Nonempty subsets of three given node sets, each given by its missing nodes.
+def under (F G H : Fin 4 → Prop) (S : Fin 4 → Prop) : Prop :=
+  (∃ i, S i) ∧ ((∀ i, S i → F i) ∨ (∀ i, S i → G i) ∨ (∀ i, S i → H i))
+
+theorem under_down {F G H S T : Fin 4 → Prop} (s : under F G H S) (t : ∀ i, T i → S i)
+    (ne : ∃ i, T i) : under F G H T :=
+  ⟨ne,s.2.imp (fun h i q => h i (t i q)) (Or.imp (fun h i q => h i (t i q))
+    fun h i q => h i (t i q))⟩
+
+-- Panel (g): latents {a,d}, {a,c}, {b,c,d}.
+def panelGraph : MDAG 4 where
+  edge := gEdge
+  acyclic := ⟨fun i => i.val,by unfold gEdge; decide⟩
+  face := under (fun i => i = 0 ∨ i = 3) (fun i => i = 0 ∨ i = 2) (fun i => i ≠ 0)
+  single i := by
+    refine ⟨⟨i,rfl⟩,?_⟩
+    by_cases h : i = 0
+    · exact .inl fun j e => .inl (e.trans h)
+    · exact .inr (.inr fun j e => e ▸ h)
+  nonempty _ h := h.1
+  down _ _ := under_down
+
+-- The spokes graph: no arrows, latents {a,b}, {a,c}, {a,d}.
+def spokesGraph : MDAG 4 where
+  edge _ _ := False
+  acyclic := ⟨fun _ => 0,fun _ _ h => h.elim⟩
+  face := under (fun i => i = 0 ∨ i = 1) (fun i => i = 0 ∨ i = 2) (fun i => i = 0 ∨ i = 3)
+  single i := by
+    refine ⟨⟨i,rfl⟩,?_⟩
+    have e : ∀ i : Fin 4, i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by decide
+    rcases e i with rfl | rfl | rfl | rfl
+    · exact .inl fun j e => .inl e
+    · exact .inl fun j e => .inr e
+    · exact .inr (.inl fun j e => .inr e)
+    · exact .inr (.inr fun j e => .inr e)
+  nonempty _ h := h.1
+  down _ _ := under_down
+
+-- Four alphabets, and four values, indexed by the nodes.
+def vis (α β γ δ : Type) : Fin 4 → Type
+  | 0 => α
+  | 1 => β
+  | 2 => γ
+  | 3 => δ
+
+def tup {α β γ δ : Type} (a : α) (b : β) (c : γ) (d : δ) : (i : Fin 4) → vis α β γ δ i
+  | 0 => a
+  | 1 => b
+  | 2 => c
+  | 3 => d
+
+section product
+
+omit [LE K] [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem weighted_map' {X Y : Type} (p : Y → K) (g : X → Y) (xs : List X) (f : Y → K) :
+    weighted p (xs.map g) f = weighted (fun x => p (g x)) xs fun x => f (g x) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp only [List.map_cons,weighted,ih]
+
+def glue {m : Nat} {Z : Fin (m + 1) → Type} (x : Z 0 × ((l : Fin m) → Z l.succ)) :
+    (l : Fin (m + 1)) → Z l := fun l => Fin.cases x.1 x.2 l
+
+-- All latents of a mechanism as one source.
+def joint : (m : Nat) → (Z : Fin m → Type) → ((l : Fin m) → Source K (Z l)) →
+    Source K ((l : Fin m) → Z l)
+  | 0, _, _ => ⟨[fun l => l.elim0],fun _ => 1,fun _ => by grind,by simp only [weighted]; grind⟩
+  | m + 1, Z, s =>
+    let t := prod (s 0) (joint m (fun l => Z l.succ) fun l => s l.succ)
+    ⟨t.states.map glue,fun r => t.prob (r 0,fun l => r l.succ),fun _ => t.nn _,by
+      rw [weighted_map']; exact t.total⟩
+
+theorem joint_succ (m : Nat) (Z : Fin (m + 1) → Type) (s : (l : Fin (m + 1)) → Source K (Z l))
+    (f : ((l : Fin (m + 1)) → Z l) → K) : (joint (m + 1) Z s).sum f =
+      (s 0).sum fun z => (joint m (fun l => Z l.succ) fun l => s l.succ).sum fun r =>
+        f (glue (z,r)) := by
+  exact (weighted_map' _ _ _ _).trans (sum_prod _ _ fun z => f (glue z))
+
+theorem joint_expect : ∀ (m : Nat) (Z : Fin m → Type) (s : (l : Fin m) → Source K (Z l))
+    (f : ((l : Fin m) → Z l) → K), (joint m Z s).sum f = expect m Z s f
+  | 0, _, _, f => by simp only [joint,Source.sum,weighted,expect]; grind
+  | m + 1, Z, s, f => by
+    rw [joint_succ]
+    simp only [expect,joint_expect m]
+    rfl
+
+omit [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem sum_comm {X Y : Type} (s : Source K X) (t : Source K Y) (f : X → Y → K) :
+    (s.sum fun x => t.sum fun y => f x y) = t.sum fun y => s.sum fun x => f x y := by
+  unfold Source.sum
+  induction s.states with
+  | nil =>
+    simp only [weighted]
+    exact (sum_const t 0).symm
+  | cons x xs ih =>
+    simp only [weighted]
+    rw [ih]
+    exact ((sum_add t _ _).trans (by rw [sum_mul]; rfl)).symm
+
+-- Reading each latent from one of two independent copies changes nothing.
+theorem two_copies : ∀ (m : Nat) (Z : Fin m → Type) (s : (l : Fin m) → Source K (Z l))
+    (c : Fin m → Bool) (f : ((l : Fin m) → Z l) → K),
+    ((joint m Z s).sum fun u => (joint m Z s).sum fun v => f fun l => if c l then u l else v l) =
+      (joint m Z s).sum f
+  | 0, Z, s, c, f => by
+    have e : ∀ x y : (l : Fin 0) → Z l, x = y := fun x y => funext fun l => l.elim0
+    have h : ∀ u v : (l : Fin 0) → Z l, f (fun l => if c l then u l else v l) = f u :=
+      fun u v => congrArg f (e _ _)
+    simp only [h,sum_const]
+  | m + 1, Z, s, c, f => by
+    have ih := two_copies m (fun l => Z l.succ) (fun l => s l.succ) fun l => c l.succ
+    have g : ∀ (x y : Z 0) (r t : (l : Fin m) → Z l.succ),
+        (fun l => if c l then glue (Z := Z) (x,r) l else glue (y,t) l) =
+        glue (if c 0 then x else y,fun l => if c l.succ then r l else t l) := by
+      intro x y r t
+      funext l
+      refine Fin.cases rfl (fun _ => rfl) l
+    simp only [joint_succ,g]
+    have step : ∀ x, ((joint m (fun l => Z l.succ) fun l => s l.succ).sum fun r =>
+        (s 0).sum fun y => (joint m (fun l => Z l.succ) fun l => s l.succ).sum fun t =>
+          f (glue (if c 0 then x else y,fun l => if c l.succ then r l else t l))) =
+        (s 0).sum fun y => (joint m (fun l => Z l.succ) fun l => s l.succ).sum fun r =>
+          f (glue (if c 0 then x else y,r)) := by
+      intro x
+      rw [sum_comm]
+      congr 1
+      funext y
+      exact ih fun r => f (glue (if c 0 then x else y,r))
+    simp only [step]
+    cases c 0
+    · simp only [Bool.false_eq_true,if_false,sum_const]
+    · simp only [if_true,sum_const]
+
+end product
+
+-- Every law of the marginalized DAG of panel (g) is a law of the panel (g) model used
+-- in the exclusion proofs.
+theorem to_panelG {α β γ δ : Type} [DecidableEq α] [DecidableEq β] [DecidableEq γ]
+    [DecidableEq δ] {p : ((i : Fin 4) → vis α β γ δ i) → K}
+    (h : Realizes K panelGraph (vis α β γ δ) p) :
+    panelG α β γ δ fun x => p (tup x.1 x.2.1 x.2.2.1 x.2.2.2) := by
+  classical
+  obtain ⟨M,hM⟩ := h
+  -- cu: read from the {a,d} copy. cv: read from the {a,c} copy. Otherwise {b,c,d}.
+  let cu : Fin M.m → Bool := fun l => decide (∀ i, M.reads l i → i = 0 ∨ i = 3)
+  let cv : Fin M.m → Bool := fun l => decide (∀ i, M.reads l i → i = 0 ∨ i = 2)
+  let mix : ((l : Fin M.m) → M.Z l) → ((l : Fin M.m) → M.Z l) → ((l : Fin M.m) → M.Z l) →
+    (l : Fin M.m) → M.Z l := fun u v w l => if cu l then u l else if cv l then v l else w l
+  have face : ∀ l, cu l = false → cv l = false → ¬ M.reads l 0 := by
+    intro l h1 h2 h0
+    rcases (M.is_face l).2 with f | f | f
+    · exact absurd (decide_eq_true f) (by rw [show decide _ = cu l from rfl,h1]; decide)
+    · exact absurd (decide_eq_true f) (by rw [show decide _ = cv l from rfl,h2]; decide)
+    · exact f 0 h0 rfl
+  let J := joint M.m M.Z M.source
+  let A : ((l : Fin M.m) → M.Z l) → ((l : Fin M.m) → M.Z l) → Unit → α := fun u v _ =>
+    M.f 0 (fun l _ => mix u v u l) fun j e => absurd e (by revert j; unfold panelGraph gEdge; decide)
+  let B : α → ((l : Fin M.m) → M.Z l) → Unit → β := fun a w _ =>
+    M.f 1 (fun l _ => w l) fun j e =>
+      (show j = 0 by revert e; revert j; unfold panelGraph gEdge; decide) ▸ a
+  let C : β → ((l : Fin M.m) → M.Z l) → ((l : Fin M.m) → M.Z l) → Unit → γ := fun b v w _ =>
+    M.f 2 (fun l _ => mix w v w l) fun j e =>
+      (show j = 1 by revert e; revert j; unfold panelGraph gEdge; decide) ▸ b
+  let D : β → γ → ((l : Fin M.m) → M.Z l) → ((l : Fin M.m) → M.Z l) → Unit → δ :=
+    fun b c u w _ => M.f 3 (fun l _ => mix u w w l) fun j e =>
+      if h : j = 1 then h ▸ b else
+        (show j = 2 by revert h; revert e; revert j; unfold panelGraph gEdge; decide) ▸ c
+  let N : PanelG K α β γ δ := ⟨_,_,_,Unit,Unit,Unit,Unit,J,J,J,ThreeNode.unit,ThreeNode.unit,
+    ThreeNode.unit,ThreeNode.unit,A,B,C,D⟩
+  refine ⟨N,?_⟩
+  rintro ⟨a,b,c,d⟩
+  have key : ∀ u v w, (N.out w () u () () v () = (a,b,c,d)) ↔
+      ∀ i, M.f i (fun l _ => mix u v w l) (fun j _ => tup a b c d j) = tup a b c d i := by
+    intro u v w
+    have h0 : M.f 0 (fun l _ => mix u v w l) (fun j _ => tup a b c d j) = A u v () := by
+      show _ = M.f 0 _ _
+      congr 1
+      · funext l r
+        simp only [mix]
+        cases h1 : cu l <;> cases h2 : cv l <;> simp
+        exact absurd r (face l h1 h2)
+      · funext j e
+        exact absurd e (by revert j; unfold panelGraph gEdge; decide)
+    have h1 : M.f 1 (fun l _ => mix u v w l) (fun j _ => tup a b c d j) = B a w () := by
+      show _ = M.f 1 _ _
+      congr 1
+      · funext l r
+        have n1 : cu l = false := decide_eq_false fun f => absurd (f 1 r) (by decide)
+        have n2 : cv l = false := decide_eq_false fun f => absurd (f 1 r) (by decide)
+        simp [mix,n1,n2]
+      · funext j e
+        have q : j = 0 := by revert e; revert j; unfold panelGraph gEdge; decide
+        subst q; rfl
+    have h2 : M.f 2 (fun l _ => mix u v w l) (fun j _ => tup a b c d j) = C b v w () := by
+      show _ = M.f 2 _ _
+      congr 1
+      · funext l r
+        have n1 : cu l = false := decide_eq_false fun f => absurd (f 2 r) (by decide)
+        simp [mix,n1]
+      · funext j e
+        have q : j = 1 := by revert e; revert j; unfold panelGraph gEdge; decide
+        subst q; rfl
+    have h3 : M.f 3 (fun l _ => mix u v w l) (fun j _ => tup a b c d j) = D b c u w () := by
+      show _ = M.f 3 _ _
+      congr 1
+      · funext l r
+        have n2 : cv l = false := decide_eq_false fun f => absurd (f 3 r) (by decide)
+        simp [mix,n2]
+      · funext j e
+        by_cases q : j = 1
+        · subst q; rfl
+        · have q' : j = 2 := by revert q; revert e; revert j; unfold panelGraph gEdge; decide
+          subst q'; rfl
+    rw [four,h0,h1,h2,h3]
+    show (A u v (),B (A u v ()) w (),C (B (A u v ()) w ()) v w (),
+      D (B (A u v ()) w ()) (C (B (A u v ()) w ()) v w ()) u w ()) = (a,b,c,d) ↔
+      A u v () = a ∧ B a w () = b ∧ C b v w () = c ∧ D b c u w () = d
+    simp only [Prod.mk.injEq]
+    constructor
+    · rintro ⟨e0,e1,e2,e3⟩
+      rw [e0] at e1 e2 e3; rw [e1] at e2 e3; rw [e2] at e3
+      exact ⟨e0,e1,e2,e3⟩
+    · rintro ⟨e0,e1,e2,e3⟩
+      rw [e0,e1,e2]; exact ⟨rfl,rfl,rfl,e3⟩
+  have lhs : N.law (a,b,c,d) = J.sum fun w => J.sum fun u => J.sum fun v =>
+      ind (N.out w () u () () v () = (a,b,c,d)) := by
+    show (J.sum fun w => ThreeNode.unit.sum fun _ => J.sum fun u => ThreeNode.unit.sum fun _ =>
+      ThreeNode.unit.sum fun _ => J.sum fun v => ThreeNode.unit.sum fun _ =>
+        if N.out w () u () () v () = (a,b,c,d) then (1:K) else 0) = _
+    simp only [unit_sum,ite_ind]
+  rw [lhs]
+  show _ = p (tup a b c d)
+  rw [← hM (tup a b c d)]
+  simp only [key]
+  let F : ((l : Fin M.m) → M.Z l) → K := fun z =>
+    ind (∀ i, M.f i (fun l _ => z l) (fun j _ => tup a b c d j) = tup a b c d i)
+  show (J.sum fun w => J.sum fun u => J.sum fun v => F (mix u v w)) = expect _ _ _ F
+  rw [← joint_expect,sum_comm]
+  have inner : ∀ u, (J.sum fun w => J.sum fun v => F (mix u v w)) =
+      J.sum fun z => F fun l => if cu l then u l else z l := by
+    intro u
+    rw [sum_comm]
+    exact two_copies _ _ _ cv fun z => F fun l => if cu l then u l else z l
+  simp only [inner]
+  exact two_copies _ _ _ cu F
+
+theorem tuple_iff {α β γ δ : Type} (a a' : α) (b b' : β) (c c' : γ) (d d' : δ) :
+    (a',b',c',d') = (a,b,c,d) ↔ a' = a ∧ b' = b ∧ c' = c ∧ d' = d := by
+  simp only [Prod.mk.injEq]
+
+omit [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem sum_rotate {X Y Z : Type} (s : Source K X) (t : Source K Y) (r : Source K Z)
+    (f : X → Y → Z → K) : (s.sum fun x => t.sum fun y => r.sum fun z => f x y z) =
+      r.sum fun z => s.sum fun x => t.sum fun y => f x y z := by
+  have e : (fun x => t.sum fun y => r.sum fun z => f x y z) =
+      fun x => r.sum fun z => t.sum fun y => f x y z := funext fun _ => sum_comm _ _ _
+  rw [e,sum_comm]
+
+-- Every law of the spokes model is a law of the marginalized DAG.
+theorem from_spokes {α β γ δ : Type} [DecidableEq α] [DecidableEq β] [DecidableEq γ]
+    [DecidableEq δ] {q : α × β × γ × δ → K} (h : spokes α β γ δ q) :
+    Realizes K spokesGraph (vis α β γ δ) fun x => q (x 0,x 1,x 2,x 3) := by
+  obtain ⟨m,hm⟩ := h
+  let Z : Fin 3 → Type := fun
+    | 0 => m.P × m.EA × m.EB
+    | 1 => m.Q × m.EC
+    | 2 => m.R × m.ED
+  let src : (l : Fin 3) → Source K (Z l) := fun
+    | 0 => prod m.p (prod m.ea m.eb)
+    | 1 => prod m.q m.ec
+    | 2 => prod m.r m.ed
+  let reads : Fin 3 → Fin 4 → Prop := fun l i => i = 0 ∨ i.val = l.val + 1
+  let f : (i : Fin 4) → ((l : Fin 3) → reads l i → Z l) →
+      ((j : Fin 4) → spokesGraph.edge j i → vis α β γ δ j) → vis α β γ δ i := fun
+    | 0 => fun z _ => m.A (z 0 (.inl rfl)).1 (z 1 (.inl rfl)).1 (z 2 (.inl rfl)).1
+        (z 0 (.inl rfl)).2.1
+    | 1 => fun z _ => m.B (z 0 (.inr rfl)).1 (z 0 (.inr rfl)).2.2
+    | 2 => fun z _ => m.C (z 1 (.inr rfl)).1 (z 1 (.inr rfl)).2
+    | 3 => fun z _ => m.D (z 2 (.inr rfl)).1 (z 2 (.inr rfl)).2
+  have faces : ∀ l, spokesGraph.face (reads l) := by
+    intro l
+    refine ⟨⟨0,.inl rfl⟩,?_⟩
+    show (∀ i : Fin 4, (i = 0 ∨ i.val = l.val + 1) → (i = 0 ∨ i = 1)) ∨
+      (∀ i : Fin 4, (i = 0 ∨ i.val = l.val + 1) → (i = 0 ∨ i = 2)) ∨
+      (∀ i : Fin 4, (i = 0 ∨ i.val = l.val + 1) → (i = 0 ∨ i = 3))
+    revert l; decide
+  refine ⟨⟨3,Z,src,reads,faces,f⟩,fun x => ?_⟩
+  show _ = q (x 0,x 1,x 2,x 3)
+  rw [← hm]
+  have lhs : Mechanism.law ⟨3,Z,src,reads,faces,f⟩ x =
+      m.p.sum fun p => m.ea.sum fun i => m.eb.sum fun j => m.q.sum fun q => m.ec.sum fun k =>
+        m.r.sum fun r => m.ed.sum fun l =>
+          ind ((m.A p q r i,m.B p j,m.C q k,m.D r l) = (x 0,x 1,x 2,x 3)) := by
+    show ((prod m.p (prod m.ea m.eb)).sum fun z0 => (prod m.q m.ec).sum fun z1 =>
+      (prod m.r m.ed).sum fun z2 => ind (∀ i, _)) = _
+    simp only [sum_prod]
+    refine congrArg _ (funext fun p => congrArg _ (funext fun i => congrArg _ (funext fun j =>
+      congrArg _ (funext fun q => congrArg _ (funext fun k => congrArg _ (funext fun r =>
+        congrArg _ (funext fun l => ?_)))))))
+    refine congrArg ind (propext ?_)
+    rw [four]
+    exact (tuple_iff (x 0 : α) _ (x 1 : β) _ (x 2 : γ) _ (x 3 : δ) _).symm
+  rw [lhs]
+  simp only [Spokes.law,ite_ind]
+  refine congrArg _ (funext fun p => ?_)
+  rw [sum_rotate m.q m.r m.ea]
+  refine congrArg _ (funext fun i => ?_)
+  rw [sum_rotate m.q m.r m.eb]
+  refine congrArg _ (funext fun j => congrArg _ (funext fun q => ?_))
+  exact sum_comm _ _ _
+
+-- Claim C22 for marginalized DAGs: panel (g) does not observationally dominate the
+-- spokes graph. So this pair is no counterexample to Conjecture 2.
+theorem panelGraph_not_dominates : ¬ Dominates K panelGraph spokesGraph := by
+  intro h
+  have e : ∀ i, Interpretations.Enum (vis Label Bool (Fin 5) (Fin 5) i) :=
+    four.mpr ⟨enum_label,Interpretations.enum_bool,enum_five,enum_five⟩
+  exact swap_excluded (to_panelG (h _ e _ (from_spokes swap_realized)))
+
+end Figure32a.Conjecture2
