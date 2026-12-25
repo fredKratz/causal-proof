@@ -10746,3 +10746,444 @@ theorem every_finite_support (S : Assignment X → Prop) (l : List (Assignment X
     exact ⟨fun _ => ⟨j,hj⟩,diag ⟨j,hj⟩⟩
 
 end Figure32a.PanelGCases
+
+-- Claim C22 (Conjecture 2). Panel (g) does not dominate the graph with no arrows in
+-- which a shares one latent with each of b, c and d. The separating law: b is a fair
+-- coin, c and d are uniform on five values, all three are independent, and
+-- a = (c,d) when b = false, a = (d,c) when b = true.
+namespace Figure32a.SwapLaw
+open Lean.Grind Both Paper Refute
+
+variable {K : Type} [Field K] [LE K] [LT K] [Std.IsLinearOrder K]
+  [Std.LawfulOrderLT K] [OrderedRing K]
+
+-- No arrows; latents P {a,b}, Q {a,c}, R {a,d}; a private error at every node.
+structure Spokes (K α β γ δ : Type) [Field K] [LE K] where
+  P : Type
+  Q : Type
+  R : Type
+  EA : Type
+  EB : Type
+  EC : Type
+  ED : Type
+  p : Source K P
+  q : Source K Q
+  r : Source K R
+  ea : Source K EA
+  eb : Source K EB
+  ec : Source K EC
+  ed : Source K ED
+  A : P → Q → R → EA → α
+  B : P → EB → β
+  C : Q → EC → γ
+  D : R → ED → δ
+
+def Spokes.law {α β γ δ : Type} [DecidableEq α] [DecidableEq β] [DecidableEq γ] [DecidableEq δ]
+    (m : Spokes K α β γ δ) (x : α × β × γ × δ) : K :=
+  m.p.sum fun p => m.q.sum fun q => m.r.sum fun r => m.ea.sum fun i => m.eb.sum fun j =>
+    m.ec.sum fun k => m.ed.sum fun l =>
+      if (m.A p q r i,m.B p j,m.C q k,m.D r l) = x then 1 else 0
+
+def spokes : Interpretations.Model K := fun α β γ δ _ _ _ _ p =>
+  ∃ m : Spokes K α β γ δ, ∀ x, m.law x = p x
+
+abbrev Label := Fin 5 × Fin 5
+
+def Good : Label × Bool × Fin 5 × Fin 5 → Prop
+  | (a,false,c,d) => a = (c,d)
+  | (a,true,c,d) => a = (d,c)
+
+instance : DecidablePred Good := fun ⟨a,b,c,d⟩ => by
+  cases b <;> (simp only [Good]; infer_instance)
+
+def swap (x : Label × Bool × Fin 5 × Fin 5) : K := if Good x then 1/50 else 0
+
+def five : List (Fin 5) := [0,1,2,3,4]
+
+def fifth : Source K (Fin 5) :=
+  ⟨five,fun _ => 1/5,by intro; grind,by simp only [five,weighted]; grind⟩
+
+theorem fifth_point (c : Fin 5) : (fifth (K := K)).sum (fun x => ind (x = c)) = 1/5 := by
+  have e : ∀ c : Fin 5, c = 0 ∨ c = 1 ∨ c = 2 ∨ c = 3 ∨ c = 4 := by decide
+  simp only [Source.sum,fifth,five,weighted]
+  rcases e c with rfl | rfl | rfl | rfl | rfl <;> simp [ind] <;> grind
+
+theorem half_point (b : Bool) : (Alphabets.half (K := K)).sum (fun x => ind (x = b)) = 1/2 := by
+  simp only [Source.sum,Alphabets.half,weighted]
+  cases b <;> simp [ind] <;> grind
+
+def swapModel : Spokes K Label Bool (Fin 5) (Fin 5) :=
+  ⟨Bool,Fin 5,Fin 5,Unit,Unit,Unit,Unit,Alphabets.half,fifth,fifth,ThreeNode.unit,
+    ThreeNode.unit,ThreeNode.unit,ThreeNode.unit,
+    fun b c d _ => if b then (d,c) else (c,d),fun b _ => b,fun c _ => c,fun d _ => d⟩
+
+theorem swap_realized : spokes (K := K) Label Bool (Fin 5) (Fin 5) swap := by
+  refine ⟨swapModel,?_⟩
+  rintro ⟨a,b,c,d⟩
+  have e : ∀ b' c' d', (ind (((if b' = true then (d',c') else (c',d')),b',c',d') = (a,b,c,d)) : K) =
+      swap (a,b,c,d) * 50 * (ind (d' = d) * (ind (c' = c) * ind (b' = b))) := by
+    intro b' c' d'
+    by_cases hb : b' = b
+    · by_cases hc : c' = c
+      · by_cases hd : d' = d
+        · subst hb; subst hc; subst hd
+          rw [ind_true rfl,ind_true rfl,ind_true rfl]
+          by_cases g : Good (a,b',c',d')
+          · have : ((if b' = true then (d',c') else (c',d')),b',c',d') = (a,b',c',d') := by
+              cases b' <;> simp only [Good] at g <;> simp [g]
+            rw [ind_true this]; simp only [swap,g,if_true]; grind
+          · have : ¬ ((if b' = true then (d',c') else (c',d')),b',c',d') = (a,b',c',d') := by
+              intro h; apply g
+              have := congrArg Prod.fst h
+              cases b' <;> simp at this <;> simp [Good,this]
+            rw [ind_false this]; simp only [swap,g,if_false]; grind
+        · rw [ind_false hd,ind_false fun h => hd (congrArg (fun z => z.2.2.2) h)]; grind
+      · rw [ind_false hc,ind_false fun h => hc (congrArg (fun z => z.2.2.1) h)]; grind
+    · rw [ind_false hb,ind_false fun h => hb (congrArg (fun z => z.2.1) h)]; grind
+  show (Alphabets.half.sum fun b' : Bool => fifth.sum fun c' => fifth.sum fun d' =>
+    ThreeNode.unit.sum fun _ => ThreeNode.unit.sum fun _ => ThreeNode.unit.sum fun _ =>
+      ThreeNode.unit.sum fun _ => if ((if b' = true then (d',c') else (c',d')),b',c',d') =
+        (a,b,c,d) then (1:K) else 0) = _
+  simp only [unit_sum,ite_ind]
+  simp only [e,sum_mul,sum_mul_right,fifth_point,half_point]
+  grind
+
+section counting
+variable {X : Type}
+
+-- Plain sums over a list.
+def lsum (xs : List X) (f : X → K) : K := weighted (fun _ => 1) xs f
+
+theorem lsum_le (xs : List X) (f g : X → K) (h : ∀ x ∈ xs, f x ≤ g x) :
+    lsum xs f ≤ lsum xs g :=
+  weighted_le _ (fun _ => by grind) _ _ _ fun x hx _ => h x hx
+
+omit [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem lsum_swap {Z : Type} (s : Source K Z) (xs : List X) (g : X → Z → K) :
+    lsum xs (fun x => s.sum (g x)) = s.sum fun z => lsum xs fun x => g x z := by
+  induction xs with
+  | nil => simp only [lsum,weighted,sum_const]
+  | cons x xs ih =>
+    simp only [lsum,weighted] at ih ⊢
+    rw [ih,sum_add,sum_mul]
+
+theorem at_most_zero (xs : List X) (P : X → Prop) (h : ∀ x ∈ xs, ¬ P x) :
+    lsum xs (fun x => (ind (P x) : K)) ≤ 0 := by
+  induction xs with
+  | nil => simp only [lsum,weighted]; grind
+  | cons x xs ih =>
+    have t := ih fun y hy => h y (List.mem_cons_of_mem _ hy)
+    have z : (ind (P x) : K) = 0 := ind_false (h x List.mem_cons_self)
+    simp only [lsum,weighted] at t ⊢
+    rw [z]; grind
+
+theorem at_most_one (xs : List X) (nd : xs.Nodup) (P : X → Prop)
+    (h : ∀ x ∈ xs, ∀ y ∈ xs, P x → P y → x = y) :
+    lsum xs (fun x => (ind (P x) : K)) ≤ 1 := by
+  induction xs with
+  | nil => simp only [lsum,weighted]; grind
+  | cons x xs ih =>
+    have nx := List.nodup_cons.mp nd
+    by_cases p : P x
+    · have t := at_most_zero (K := K) xs P fun y hy q =>
+        nx.1 (h x List.mem_cons_self y (List.mem_cons_of_mem _ hy) p q ▸ hy)
+      simp only [lsum,weighted] at t ⊢
+      rw [ind_true p]; grind
+    · have t := ih nx.2 fun y hy z hz =>
+        h y (List.mem_cons_of_mem _ hy) z (List.mem_cons_of_mem _ hz)
+      simp only [lsum,weighted] at t ⊢
+      rw [ind_false p]; grind
+
+theorem at_most_two (xs : List X) (nd : xs.Nodup) (P : X → Prop)
+    (h : ∀ x y z, P x → P y → P z → x = y ∨ x = z ∨ y = z) :
+    lsum xs (fun x => (ind (P x) : K)) ≤ 2 := by
+  induction xs with
+  | nil => simp only [lsum,weighted]; grind
+  | cons x xs ih =>
+    have nx := List.nodup_cons.mp nd
+    by_cases p : P x
+    · have t := at_most_one (K := K) xs nx.2 P fun y hy z hz q r => by
+        rcases h x y z p q r with e | e | e
+        · exact absurd (e ▸ hy) nx.1
+        · exact absurd (e ▸ hz) nx.1
+        · exact e
+      simp only [lsum,weighted] at t ⊢
+      rw [ind_true p]; grind
+    · have t := ih nx.2
+      simp only [lsum,weighted] at t ⊢
+      rw [ind_false p]; grind
+
+-- The two-variable mean inequality at the scale needed below, without roots.
+theorem mean (r q : K) (hr : 0 ≤ r) (hq : 0 ≤ q) (h : 1 ≤ 25 * (r * q)) :
+    4/5 ≤ 4 * r + q := by
+  apply Classical.byContradiction
+  intro no
+  have sq : ∀ t : K, 0 ≤ t * t := by
+    intro t
+    by_cases p : 0 ≤ t
+    · exact OrderedRing.mul_nonneg p p
+    · have := OrderedRing.mul_nonneg (by grind : 0 ≤ -t) (by grind : 0 ≤ -t)
+      grind
+  have s := sq (4 * r - q)
+  have m := OrderedRing.mul_nonneg (by grind : 0 ≤ 4/5 - (4 * r + q))
+    (by grind : 0 ≤ 4/5 + (4 * r + q))
+  have pos : (0:K) < 4/5 - (4 * r + q) := by grind
+  have m' := OrderedRing.mul_pos pos (by grind : 0 < 4/5 + (4 * r + q))
+  have e1 : (4/5 - (4 * r + q)) * (4/5 + (4 * r + q)) =
+      16/25 - (4 * r - q) * (4 * r - q) - 16 * (r * q) := by grind
+  rw [e1] at m'
+  generalize (4 * r - q) * (4 * r - q) = x at *
+  generalize r * q = y at *
+  grind
+
+end counting
+
+section exclusion
+variable {U V W L : Type} (su : Source K U) (sv : Source K V) (sw : Source K W)
+
+-- Two fair coins that never both show the side s always differ.
+theorem opposite (p q : W → Bool) (hp : 2 * sw.sum (fun w => (ind (p w = false) : K)) = 1)
+    (hq : 2 * sw.sum (fun w => (ind (q w = false) : K)) = 1) (s : Bool)
+    (h : ∀ w, Live sw w → ¬ (p w = s ∧ q w = s)) (w : W) (hw : Live sw w) : p w ≠ q w := by
+  have zero : sw.sum (fun w => ind (p w = q w)) = (0:K) := by
+    have ad := sum_add sw (fun w => (ind (p w = false) : K)) (fun w => ind (q w = false))
+    cases s
+    · have e := sum_add sw (fun w => (ind (p w = q w) : K))
+        (fun w => ind (p w = false) + ind (q w = false))
+      have one : sw.sum (fun w => ind (p w = q w) +
+          (ind (p w = false) + ind (q w = false))) = (1:K) := by
+        rw [← sum_one sw]
+        refine sum_congr _ _ _ fun w hw => ?_
+        have := h w hw
+        cases a : p w <;> cases b : q w <;> simp [a,b] at this <;> simp [ind] <;> grind
+      grind
+    · have e := sum_add sw (fun w => (ind (p w = q w) : K)) (fun _ => (1:K))
+      have one : sw.sum (fun w => ind (p w = q w) + (1:K)) =
+          sw.sum (fun w => ind (p w = false) + ind (q w = false)) := by
+        refine sum_congr _ _ _ fun w hw => ?_
+        have := h w hw
+        cases a : p w <;> cases b : q w <;> simp [a,b] at this <;> simp [ind] <;> grind
+      rw [sum_one] at e
+      grind
+  intro eq
+  have := (sum_live_iff sw (fun w => (ind (p w = q w) : K)) fun _ => ind_nonneg _).mpr
+    ⟨w,hw,ind_pos.mpr eq⟩
+  grind
+
+-- The mass of a label is at most (chance its column is hit) * (chance its row is hit).
+theorem box (a : U → V → L) (x : L) :
+    (su.sum fun u => sv.sum fun v => (ind (a u v = x) : K)) ≤
+      (sv.sum fun v => ind (∃ u, Live su u ∧ a u v = x)) *
+      (su.sum fun u => ind (∃ v, Live sv v ∧ a u v = x)) := by
+  have e : (sv.sum fun v => (ind (∃ u, Live su u ∧ a u v = x) : K)) *
+      (su.sum fun u => ind (∃ v, Live sv v ∧ a u v = x)) =
+      su.sum fun u => sv.sum fun v =>
+        ind (∃ v, Live sv v ∧ a u v = x) * ind (∃ u, Live su u ∧ a u v = x) := by
+    simp only [sum_mul,sum_mul_right]; grind
+  rw [e]
+  refine sum_le _ _ _ fun u hu => sum_le _ _ _ fun v hv => ?_
+  by_cases h : a u v = x
+  · rw [ind_true h,ind_true ⟨v,hv,h⟩,ind_true ⟨u,hu,h⟩]; grind
+  · rw [ind_false h]
+    exact OrderedRing.mul_nonneg (ind_nonneg _) (ind_nonneg _)
+
+-- No 25 labels of mass 1/25: a fixed v allows at most two labels, and a fixed u at
+-- most two for each first coordinate.
+theorem no_table (a : U → V → Label)
+    (mass : ∀ x, 25 * (su.sum fun u => sv.sum fun v => (ind (a u v = x) : K)) = 1)
+    (thin : ∀ v, Live sv v → ∀ x y z, (∃ u, Live su u ∧ a u v = x) →
+      (∃ u, Live su u ∧ a u v = y) → (∃ u, Live su u ∧ a u v = z) → x = y ∨ x = z ∨ y = z)
+    (wide : ∀ u, Live su u → ∀ i j k l : Fin 5, (∃ v, Live sv v ∧ a u v = (i,j)) →
+      (∃ v, Live sv v ∧ a u v = (i,k)) → (∃ v, Live sv v ∧ a u v = (i,l)) →
+      j = k ∨ j = l ∨ k = l) : False := by
+  let q : Label → K := fun x => sv.sum fun v => ind (∃ u, Live su u ∧ a u v = x)
+  let r : Label → K := fun x => su.sum fun u => ind (∃ v, Live sv v ∧ a u v = x)
+  let g : Fin 5 → Fin 5 → K := fun i j => 4 * q (i,j) + r (i,j)
+  have low : ∀ i j, 4/5 ≤ g i j := by
+    intro i j
+    refine mean _ _ (sum_ind_nonneg _ _ fun _ => ind_nonneg _)
+      (sum_ind_nonneg _ _ fun _ => ind_nonneg _) ?_
+    have b := box su sv a (i,j)
+    have m := mass (i,j)
+    show 1 ≤ 25 * (q (i,j) * r (i,j))
+    change _ ≤ q (i,j) * r (i,j) at b
+    generalize q (i,j) * r (i,j) = t at *
+    grind
+  have low' : (20:K) ≤ lsum five fun i => lsum five fun j => g i j := by
+    have := lsum_le (K := K) five (fun _ => lsum five fun _ => 4/5) (fun i => lsum five (g i))
+      fun i _ => lsum_le five _ _ fun j _ => low i j
+    have e : lsum five (fun _ => lsum five fun _ => (4/5 : K)) = 20 := by
+      simp only [lsum,five,weighted]; grind
+    rw [e] at this; exact this
+  have cut : (lsum five fun i => lsum five fun j => g i j) =
+      4 * (lsum (cross five five) q) + lsum five fun i => lsum five fun j => r (i,j) := by
+    simp only [lsum,five,cross,List.flatMap_cons,List.flatMap_nil,List.map_cons,List.map_nil,
+      List.cons_append,List.nil_append,weighted,g]
+    grind
+  have hq : lsum (cross five five) q ≤ 2 := by
+    have e : lsum (cross five five) q = sv.sum fun v => lsum (cross five five) fun x =>
+        (ind (∃ u, Live su u ∧ a u v = x) : K) := lsum_swap _ _ _
+    rw [e,← sum_const sv (2:K)]
+    exact sum_le _ _ _ fun v hv => at_most_two _ (by decide) _ (thin v hv)
+  have hr : (lsum five fun i => lsum five fun j => r (i,j)) ≤ 10 := by
+    have := lsum_le (K := K) five (fun i => lsum five fun j => r (i,j)) (fun _ => 2) fun i _ => by
+      have e : (lsum five fun j => r (i,j)) = su.sum fun u => lsum five fun j =>
+          (ind (∃ v, Live sv v ∧ a u v = (i,j)) : K) := lsum_swap _ _ _
+      rw [e,← sum_const su (2:K)]
+      exact sum_le _ _ _ fun u hu => at_most_two _ (by decide) _ (wide u hu i)
+    have e : lsum five (fun _ => (2:K)) = 10 := by simp only [lsum,five,weighted]; grind
+    rw [e] at this; exact this
+  rw [cut] at low'
+  grind
+
+end exclusion
+
+-- No panel (g) mechanism, with any finite sources, has this law.
+theorem swap_excluded : ¬ panelG (K := K) Label Bool (Fin 5) (Fin 5) swap := by
+  rintro ⟨m,hm⟩
+  let su := prod m.u (prod m.ea m.ed)
+  let sv := prod m.v m.ec
+  let sw := prod m.w m.eb
+  let a : m.U × m.EA × m.ED → m.V × m.EC → Label := fun u v => m.A u.1 v.1 u.2.1
+  let b : Label → m.W × m.EB → Bool := fun x w => m.B x w.1 w.2
+  let c : Bool → m.V × m.EC → m.W × m.EB → Fin 5 := fun y v w => m.C y v.1 w.1 v.2
+  let d : Bool → Fin 5 → m.U × m.EA × m.ED → m.W × m.EB → Fin 5 :=
+    fun y z u w => m.D y z u.1 w.1 u.2.2
+  let out := fun w u v => let x := a u v; let y := b x w; let z := c y v w; (x,y,z,d y z u w)
+  have law : ∀ x, (sw.sum fun w => su.sum fun u => sv.sum fun v => (ind (out w u v = x) : K))
+      = swap x := by
+    intro x
+    rw [← hm x]
+    simp only [sw,su,sv,sum_prod,PanelG.law,ite_ind]
+    rfl
+  have good : ∀ w u v, Live sw w → Live su u → Live sv v → Good (out w u v) := by
+    intro w u v hw hu hv
+    apply Classical.byContradiction
+    intro no
+    have pos : (0:K) < swap (out w u v) := by
+      rw [← law]
+      refine (sum_live_iff _ _ fun _ => sum_ind_nonneg _ _ fun _ => sum_ind_nonneg _ _
+        fun _ => ind_nonneg _).mpr ⟨w,hw,?_⟩
+      refine (sum_live_iff _ _ fun _ => sum_ind_nonneg _ _ fun _ => ind_nonneg _).mpr ⟨u,hu,?_⟩
+      exact (sum_live_iff _ _ fun _ => ind_nonneg _).mpr ⟨v,hv,ind_pos.mpr rfl⟩
+    simp only [swap,no,if_false] at pos
+    grind
+  -- c and d as read off from the label.
+  have readC : ∀ w u v, Live sw w → Live su u → Live sv v →
+      c (b (a u v) w) v w = if b (a u v) w then (a u v).2 else (a u v).1 := by
+    intro w u v hw hu hv
+    have t := good w u v hw hu hv
+    simp only [out] at t
+    revert t
+    cases b (a u v) w <;> intro t <;> simp only [Good] at t <;> rw [t] <;> rfl
+  have readD : ∀ w u v, Live sw w → Live su u → Live sv v → b (a u v) w = false →
+      d false (a u v).1 u w = (a u v).2 := by
+    intro w u v hw hu hv e
+    have t := good w u v hw hu hv
+    have h := readC w u v hw hu hv
+    simp only [out,e,Good] at t h
+    have t2 := congrArg Prod.snd t
+    simp only [h] at t2
+    exact t2.symm
+  let mass : Label → K := fun x => su.sum fun u => sv.sum fun v => ind (a u v = x)
+  have split : ∀ x y, (sw.sum fun w => (ind (b x w = y) : K)) * mass x = 1/50 := by
+    intro x y
+    let t : Label × Bool × Fin 5 × Fin 5 := (x,y,if y then x.2 else x.1,if y then x.1 else x.2)
+    have g : Good t := by cases y <;> simp [t,Good]
+    have e := law t
+    simp only [swap,g,if_true] at e
+    rw [← e,← sum_mul_right]
+    refine sum_congr _ _ _ fun w hw => ?_
+    simp only [mass]
+    rw [← sum_mul]
+    refine sum_congr _ _ _ fun u hu => ?_
+    rw [← sum_mul]
+    refine sum_congr _ _ _ fun v hv => ?_
+    have k := good w u v hw hu hv
+    by_cases hx : a u v = x
+    · by_cases hy : b x w = y
+      · have : out w u v = t := by
+          simp only [out,hx,hy,t] at k ⊢
+          cases y <;> simp only [Good] at k <;> rw [k] <;> rfl
+        rw [ind_true hx,ind_true hy,ind_true this]; grind
+      · have : ¬ out w u v = t := by
+          intro h
+          have h1 := congrArg Prod.fst h
+          have h2 := congrArg (fun z => z.2.1) h
+          simp only [out,t] at h1 h2
+          rw [h1] at h2; exact hy h2
+        rw [ind_false hy,ind_false this]; grind
+    · have : ¬ out w u v = t := fun h => hx (congrArg Prod.fst h)
+      rw [ind_false hx,ind_false this]; grind
+  have both : ∀ x, (sw.sum fun w => (ind (b x w = false) : K)) +
+      (sw.sum fun w => (ind (b x w = true) : K)) = 1 := by
+    intro x
+    rw [← sum_add,← sum_one sw]
+    refine sum_congr _ _ _ fun w _ => ?_
+    cases b x w <;> simp [ind] <;> grind
+  have mass' : ∀ x, 25 * mass x = (1:K) := by
+    intro x
+    have h0 := split x false; have h1 := split x true; have h := both x
+    generalize (sw.sum fun w => (ind (b x w = false) : K)) = p at *
+    generalize (sw.sum fun w => (ind (b x w = true) : K)) = q at *
+    grind
+  have half : ∀ x, 2 * sw.sum (fun w => (ind (b x w = false) : K)) = 1 := by
+    intro x
+    have h0 := split x false; have h := mass' x
+    generalize (sw.sum fun w => (ind (b x w = false) : K)) = p at *
+    grind
+  obtain ⟨w0,hw0⟩ := live_exists sw
+  have three : ∀ x y z, b x w0 ≠ b y w0 → b x w0 ≠ b z w0 → b y w0 ≠ b z w0 → False := by
+    intro x y z
+    cases b x w0 <;> cases b y w0 <;> cases b z w0 <;> simp
+  -- Labels that share v differ in the coordinate that c reads on one of the sides.
+  have col : ∀ v, Live sv v → ∀ x y, (∃ u, Live su u ∧ a u v = x) →
+      (∃ u, Live su u ∧ a u v = y) → x ≠ y → b x w0 ≠ b y w0 := by
+    rintro v hv x y ⟨u,hu,rfl⟩ ⟨u',hu',rfl⟩ ne
+    have key : ∀ s : Bool, (if s then (a u v).2 else (a u v).1) ≠ (if s then (a u' v).2 else (a u' v).1) →
+        b (a u v) w0 ≠ b (a u' v) w0 := by
+      intro s hs
+      refine opposite sw _ _ (half _) (half _) s (fun w hw ⟨p,q⟩ => hs ?_) w0 hw0
+      have h1 := readC w u v hw hu hv
+      have h2 := readC w u' v hw hu' hv
+      rw [p] at h1; rw [q] at h2
+      exact h1.symm.trans h2
+    by_cases e : (a u v).1 = (a u' v).1
+    · exact key true (by simpa using fun e' => ne (Prod.ext e e'))
+    · exact key false (by simpa using e)
+  -- Labels that share u and the first coordinate.
+  have row : ∀ u, Live su u → ∀ i j k : Fin 5, (∃ v, Live sv v ∧ a u v = (i,j)) →
+      (∃ v, Live sv v ∧ a u v = (i,k)) → j ≠ k → b (i,j) w0 ≠ b (i,k) w0 := by
+    rintro u hu i j k ⟨v,hv,e⟩ ⟨v',hv',e'⟩ ne
+    refine opposite sw _ _ (half _) (half _) false (fun w hw ⟨p,q⟩ => ne ?_) w0 hw0
+    have h1 := readD w u v hw hu hv (by rw [e]; exact p)
+    have h2 := readD w u v' hw hu hv' (by rw [e']; exact q)
+    rw [e] at h1; rw [e'] at h2
+    exact h1.symm.trans h2
+  refine no_table su sv a mass' (fun v hv x y z hx hy hz => ?_) fun u hu i j k l hj hk hl => ?_
+  · apply Classical.byContradiction
+    intro no
+    simp only [_root_.not_or] at no
+    exact three x y z (col v hv x y hx hy no.1) (col v hv x z hx hz no.2.1)
+      (col v hv y z hy hz no.2.2)
+  · apply Classical.byContradiction
+    intro no
+    simp only [_root_.not_or] at no
+    exact three _ _ _ (row u hu i j k hj hk no.1) (row u hu i j l hj hl no.2.1)
+      (row u hu i k l hk hl no.2.2)
+
+theorem enum_five_mem : ∀ i : Fin 5, i ∈ five := by decide
+theorem enum_five : Interpretations.Enum (Fin 5) := ⟨five,enum_five_mem⟩
+theorem enum_label : Interpretations.Enum Label := ⟨cross five five,fun ⟨i,j⟩ =>
+  mem_cross (enum_five_mem i) (enum_five_mem j)⟩
+
+-- Panel (g) does not dominate the spokes graph, already at alphabet sizes (25,2,5,5).
+theorem panelG_not_dominates_spokes :
+    ∃ (α β γ δ : Type) (_ : DecidableEq α) (_ : DecidableEq β) (_ : DecidableEq γ)
+      (_ : DecidableEq δ), Interpretations.Enum α ∧ Interpretations.Enum β ∧
+      Interpretations.Enum γ ∧ Interpretations.Enum δ ∧
+      ¬ Interpretations.LawIncl (spokes (K := K)) panelG α β γ δ :=
+  ⟨Label,Bool,Fin 5,Fin 5,inferInstance,inferInstance,inferInstance,inferInstance,enum_label,
+    Interpretations.enum_bool,enum_five,enum_five,fun h => swap_excluded (h swap swap_realized)⟩
+
+end Figure32a.SwapLaw
