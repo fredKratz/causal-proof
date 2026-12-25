@@ -13161,3 +13161,1026 @@ theorem x4_not_dominates_uneven : ¬ Dominates K x4 z1 ∧ ¬ Dominates K x4 z2 
 end laws
 
 end Figure32a.Uneven
+
+-- Claim C29, the Lean version of C26: for N ≥ 4000 the two-guess law is not a law of X4,
+-- although the graph b→d with latents {a,c}, {b,c}, {a,d} realizes it for every N.
+-- Nodes 0, 1, 2, 3 are a, b, c, d.
+namespace Figure32a.TwoGuess
+open Lean.Grind Both Paper Refute SwapLaw Conjecture2 Matching Uneven
+
+variable {K : Type} [Field K] [LE K] [LT K] [Std.IsLinearOrder K]
+  [Std.LawfulOrderLT K] [OrderedRing K]
+
+variable {N : Nat} {P Q R : Type}
+
+-- u stands for 1/N: N copies of u add up to 1.
+def Share (N : Nat) (u : K) : Prop := lsum (List.finRange N) (fun _ => u) = 1
+
+-- The number 1/N, with N written as a sum of N ones.
+noncomputable def share (N : Nat) : K := 1 / lsum (List.finRange N) fun _ => 1
+
+-- Sums over a list, and averages over one source.
+theorem a_nonneg {X : Type} (xs : List X) (f : X → K) (h : ∀ x, 0 ≤ f x) : 0 ≤ lsum xs f := by
+  induction xs with
+  | nil => simp only [lsum,weighted]; grind
+  | cons x xs ih =>
+    have := h x
+    simp only [lsum,weighted] at ih ⊢
+    grind
+
+theorem a_term {X : Type} (xs : List X) (f : X → K) (h : ∀ x, 0 ≤ f x) (y : X) (m : y ∈ xs) :
+    f y ≤ lsum xs f := by
+  induction xs with
+  | nil => exact absurd m (by simp)
+  | cons x xs ih =>
+    have hx := h x
+    have t := a_nonneg xs f h
+    rcases List.mem_cons.mp m with e | m
+    · subst e
+      simp only [lsum,weighted] at t ⊢
+      grind
+    · have := ih m
+      simp only [lsum,weighted] at this ⊢
+      grind
+
+omit [LE K] [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem a_add {X : Type} (xs : List X) (f g : X → K) :
+    lsum xs (fun x => f x + g x) = lsum xs f + lsum xs g := by
+  induction xs with
+  | nil => simp only [lsum,weighted]; grind
+  | cons x xs ih =>
+    simp only [lsum,weighted] at ih ⊢
+    rw [ih]; grind
+
+omit [LE K] [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem a_share {u : K} (hu : Share N u) (k : K) :
+    lsum (List.finRange N) (fun _ => k * u) = k := by
+  have e : lsum (List.finRange N) (fun _ => u) = 1 := hu
+  rw [lsum_mul,e]; grind
+
+theorem a_square (t : K) : 0 ≤ t * t := by
+  by_cases p : 0 ≤ t
+  · exact OrderedRing.mul_nonneg p p
+  · have := OrderedRing.mul_nonneg (by grind : 0 ≤ -t) (by grind : 0 ≤ -t)
+    grind
+
+-- Some state does no worse than the average.
+theorem a_best (s : Source K P) (f : P → K) (k : K) (h : s.sum f ≤ k) : ∃ x, f x ≤ k := by
+  apply Classical.byContradiction
+  intro no
+  have big : ∀ x, 0 < f x - k := by
+    intro x
+    apply Classical.byContradiction
+    intro n
+    exact no ⟨x,by grind⟩
+  obtain ⟨x,hx⟩ := live_exists s
+  have pos := (sum_live_iff s (fun x => f x - k) fun x => by have := big x; grind).mpr
+    ⟨x,hx,big x⟩
+  have e := sum_add s (fun x => f x - k) (fun _ => k)
+  have e' : (fun x => f x - k + k) = f := by funext x; grind
+  rw [e',sum_const] at e
+  grind
+
+-- If all N products ρ x * μ x are almost u^2, then their sum is almost u and every ρ x and
+-- μ x is of order u.
+theorem balance {u : K} (hu : Share N u) (u0 : 0 < u) (u1 : 5 * u ≤ 1) (ρ μ : Fin N → K)
+    (hρ : ∀ x, 0 ≤ ρ x) (hμ : ∀ x, 0 ≤ μ x) (sρ : lsum (List.finRange N) ρ ≤ 1)
+    (sμ : lsum (List.finRange N) μ ≤ 1) (low : ∀ x, u * u * (1 - u) ≤ ρ x * μ x) :
+    lsum (List.finRange N) (fun x => ρ x * μ x) ≤ u + u * u ∧
+    ∀ x, ρ x ≤ 4 * u ∧ μ x ≤ 4 * u ∧ u ≤ 5 * ρ x ∧ u ≤ 5 * μ x := by
+  have uu := OrderedRing.mul_nonneg (by grind : 0 ≤ u) (by grind : 0 ≤ u)
+  have u5 : 5 * (u * u) ≤ u := by
+    have := OrderedRing.mul_le_mul_of_nonneg_left u1 (by grind : 0 ≤ u)
+    grind
+  let m : K := u * (1 - u)
+  have hm : m = u - u * u := by grind
+  let t : Fin N → K := fun x => ρ x + μ x - 2 * m
+  have four : ∀ x, 4 * (ρ x * μ x) ≤ (ρ x + μ x) * (ρ x + μ x) := by
+    intro x
+    have := a_square (ρ x - μ x)
+    grind
+  have t0 : ∀ x, 0 ≤ t x := by
+    intro x
+    apply Classical.byContradiction
+    intro no
+    have lt : ρ x + μ x < 2 * m := by grind
+    have a := OrderedRing.mul_le_mul_of_nonneg_left (by grind : ρ x + μ x ≤ 2 * m)
+      (by have := hρ x; have := hμ x; grind : 0 ≤ ρ x + μ x)
+    have m0 : 0 < m := by grind
+    have b := OrderedRing.mul_pos m0 (by grind : 0 < 2 * m - (ρ x + μ x))
+    have c := OrderedRing.mul_nonneg (by grind : 0 ≤ m) uu
+    have l := low x
+    have f := four x
+    have e : u * u * (1 - u) = m * m + m * (u * u) := by grind
+    rw [e] at l
+    generalize ρ x + μ x = s at *
+    generalize ρ x * μ x = r at *
+    grind
+  have st : lsum (List.finRange N) t ≤ 2 * u := by
+    have e := a_add (List.finRange N) t fun _ => 2 * (1 - u) * u
+    have e' : (fun x => t x + 2 * (1 - u) * u) = fun x => ρ x + μ x := by
+      funext x; grind
+    rw [e',a_add,a_share hu] at e
+    grind
+  have tle : ∀ x, t x ≤ 2 * u := fun x => by
+    have := a_term _ t t0 x (List.mem_finRange x)
+    grind
+  have top : ∀ x, ρ x ≤ 4 * u ∧ μ x ≤ 4 * u := by
+    intro x
+    have a := tle x; have b := hρ x; have c := hμ x
+    grind
+  refine ⟨?_,fun x => ⟨(top x).1,(top x).2,?_,?_⟩⟩
+  · have le : ∀ x, ρ x * μ x ≤ m * (1 - u) * u + (m + u / 2) * t x := by
+      intro x
+      have f := four x
+      have a := OrderedRing.mul_le_mul_of_nonneg_left (tle x) (t0 x)
+      have e : (ρ x + μ x) * (ρ x + μ x) = 4 * (m * m) + 4 * (m * t x) + t x * t x := by grind
+      have e1 : m * (1 - u) * u = m * m := by grind
+      have e2 : (m + u / 2) * t x = m * t x + t x * (2 * u) / 4 := by grind
+      rw [e] at f
+      rw [e1,e2]
+      generalize ρ x * μ x = r at *
+      generalize t x * t x = r1 at *
+      generalize t x * (2 * u) = r2 at *
+      generalize m * t x = r3 at *
+      generalize m * m = r4 at *
+      grind
+    have s := lsum_le (List.finRange N) _ _ fun x _ => le x
+    rw [a_add,a_share hu,lsum_mul] at s
+    have a := OrderedRing.mul_le_mul_of_nonneg_left st (by grind : 0 ≤ m + u / 2)
+    have c := OrderedRing.mul_nonneg (by grind : 0 ≤ u) uu
+    have e : m * (1 - u) + (m + u / 2) * (2 * u) = u + u * u - u * (u * u) := by grind
+    generalize (m + u / 2) * lsum (List.finRange N) t = z at *
+    grind
+  · have a := OrderedRing.mul_le_mul_of_nonneg_left (top x).2 (hρ x)
+    have l := low x
+    apply Classical.byContradiction
+    intro no
+    have b := OrderedRing.mul_pos u0 (by grind : 0 < u - 5 * ρ x)
+    have c := OrderedRing.mul_le_mul_of_nonneg_left u5 (by grind : 0 ≤ u)
+    grind
+  · have a := OrderedRing.mul_le_mul_of_nonneg_left (top x).1 (hμ x)
+    have l := low x
+    apply Classical.byContradiction
+    intro no
+    have b := OrderedRing.mul_pos u0 (by grind : 0 < u - 5 * μ x)
+    have c := OrderedRing.mul_le_mul_of_nonneg_left u5 (by grind : 0 ≤ u)
+    grind
+
+-- What the law says about the three sources of X4. C is c = 1, D1 is d = 1 when c = 1,
+-- D0 is d = 1 when c = 0. The pair (α,_) is a for c = 1, d = 0, (_,τ) is a for c = 0, d = 1,
+-- (a0,t0) is a for c = d = 0. β, γ, β0 are b in the same three cases.
+structure Facts (sp : Source K P) (sq : Source K Q) (sr : Source K R) (u : K)
+    (C : P → R → Prop) (D1 D0 : Q → R → Prop) (α τ a0 t0 : R → Fin N)
+    (β γ β0 : P → Q → Fin N) : Prop where
+  cell1 : ∀ x, pr3 sp sq sr (fun p q r => (C p r ∧ ¬ D1 q r) ∧ α r = x ∧ β p q = x) =
+    u * u * (1 - u)
+  hit1 : ∀ p q r, Live sp p → Live sq q → Live sr r → C p r → ¬ D1 q r → β p q = α r
+  mass1 : pr3 sp sq sr (fun p q r => C p r ∧ ¬ D1 q r) = u * (1 - u)
+  both : pr3 sp sq sr (fun p q r => C p r ∧ D1 q r) = u * u
+  cell2 : ∀ y, pr3 sp sq sr (fun p q r => (¬ C p r ∧ D0 q r) ∧ τ r = y ∧ γ p q = y) =
+    u * u * (1 - u)
+  hit2 : ∀ p q r, Live sp p → Live sq q → Live sr r → ¬ C p r → D0 q r → γ p q = τ r
+  mass2 : pr3 sp sq sr (fun p q r => ¬ C p r ∧ D0 q r) = u * (1 - u)
+  miss : ∀ p q r, Live sp p → Live sq q → Live sr r → ¬ C p r → ¬ D0 q r →
+    β0 p q ≠ a0 r ∧ β0 p q ≠ t0 r
+  wide : ∀ z, 2 * u - 5 * (u * u) ≤ sr.sum fun r => ind (z = a0 r ∨ z = t0 r)
+
+-- At most two labels z are equal to s or to t.
+theorem b_two (s t : Fin N) :
+    lsum (List.finRange N) (fun z => (ind (z = s ∨ z = t) : K)) ≤ 2 := by
+  have one : ∀ s : Fin N, lsum (List.finRange N) (fun z => (ind (z = s) : K)) ≤ 1 := fun s =>
+    at_most_one _ (List.nodup_finRange N) _ fun x _ y _ a b => a.trans b.symm
+  have le := lsum_le (List.finRange N) (fun z => (ind (z = s ∨ z = t) : K))
+    (fun z => ind (z = s) + ind (z = t)) fun z _ => by
+      by_cases a : z = s
+      · rw [ind_true (.inl a),ind_true a]
+        have : (0:K) ≤ ind (z = t) := ind_nonneg _
+        grind
+      · by_cases b : z = t
+        · rw [ind_true (.inr b),ind_false a,ind_true b]; grind
+        · rw [ind_false fun h => h.elim a b,ind_false a,ind_false b]; grind
+  rw [a_add] at le
+  have := one s
+  have := one t
+  grind
+
+section steps
+variable {sp : Source K P} {sq : Source K Q} {sr : Source K R} {u : K}
+  {C : P → R → Prop} {D1 D0 : Q → R → Prop} {α τ a0 t0 : R → Fin N} {β γ β0 : P → Q → Fin N}
+
+-- A label takes each value in turn, so its chances add up to at most 1.
+theorem a_total (s : Source K R) (f : R → Fin N) :
+    lsum (List.finRange N) (fun v => s.sum fun r => (ind (f r = v) : K)) ≤ 1 := by
+  rw [lsum_swap,← sum_one s]
+  refine sum_le _ _ _ fun r _ => ?_
+  have e := pick (K := K) (List.finRange N) (List.nodup_finRange N) (f r) (fun _ => 1)
+    (List.mem_finRange _)
+  have e' : (fun x => (ind (f r = x) : K) * 1) = fun x => ind (f r = x) := by funext x; grind
+  rw [e'] at e
+  rw [e]; grind
+
+-- An event E of chance u(1-u) on which two labels agree. Then the labels have small
+-- chances, and they rarely agree outside E.
+theorem a_labels (hu : Share N u) (u0 : 0 < u) (u1 : 4000 * u ≤ 1) (E : P → Q → R → Prop)
+    (f : R → Fin N) (g : P → Q → Fin N)
+    (cell : ∀ x, pr3 sp sq sr (fun p q r => E p q r ∧ f r = x ∧ g p q = x) = u * u * (1 - u))
+    (hit : ∀ p q r, Live sp p → Live sq q → Live sr r → E p q r → g p q = f r)
+    (mass : pr3 sp sq sr E = u * (1 - u)) :
+    (∀ v, u ≤ 5 * sr.sum fun r => ind (f r = v)) ∧
+    (∀ v, (sp.sum fun p => sq.sum fun q => (ind (g p q = v) : K)) ≤ 4 * u) ∧
+    pr3 sp sq sr (fun p q r => g p q = f r ∧ ¬ E p q r) ≤ 2 * (u * u) := by
+  let ρ : Fin N → K := fun v => sr.sum fun r => ind (f r = v)
+  let μ : Fin N → K := fun v => sp.sum fun p => sq.sum fun q => ind (g p q = v)
+  have box : ∀ v, pr3 sp sq sr (fun p q r => f r = v ∧ g p q = v) = ρ v * μ v := by
+    intro v
+    simp only [pr3,ind_and,sum_mul_right,sum_mul,ρ,μ]
+  have sμ : lsum (List.finRange N) μ ≤ 1 := by
+    have e := a_total (prod sp sq) fun z => g z.1 z.2
+    simp only [sum_prod] at e
+    exact e
+  obtain ⟨b1,b2⟩ := balance hu u0 (by grind) ρ μ
+    (fun v => sum_ind_nonneg _ _ fun _ => ind_nonneg _)
+    (fun v => sum_ind_nonneg _ _ fun _ => sum_ind_nonneg _ _ fun _ => ind_nonneg _)
+    (a_total sr f) sμ fun v => by
+      rw [← cell v,← box]
+      exact pr3_le _ _ _ _ _ fun _ _ _ _ _ _ z => z.2
+  refine ⟨fun v => (b2 v).2.2.1,fun v => (b2 v).2.1,?_⟩
+  have diag : pr3 sp sq sr (fun p q r => g p q = f r) ≤
+      lsum (List.finRange N) fun v => ρ v * μ v := by
+    simp only [← box,pr3,lsum_swap]
+    refine sum_le _ _ _ fun p _ => sum_le _ _ _ fun q _ => sum_le _ _ _ fun r _ => ?_
+    by_cases e : g p q = f r
+    · have t := a_term (List.finRange N) (fun v => (ind (f r = v ∧ g p q = v) : K))
+        (fun _ => ind_nonneg _) (f r) (List.mem_finRange _)
+      simp only [e,and_self] at t ⊢
+      rw [ind_true trivial] at t
+      rw [ind_true trivial]; exact t
+    · rw [ind_false e]
+      exact a_nonneg _ _ fun _ => ind_nonneg _
+  have s := pr3_or sp sq sr E (fun p q r => g p q = f r ∧ ¬ E p q r) fun _ _ _ z => z.2.2 z.1
+  have l := pr3_le sp sq sr (fun p q r => E p q r ∨ g p q = f r ∧ ¬ E p q r)
+    (fun p q r => g p q = f r) fun p q r hp hq hr z => z.elim (hit p q r hp hq hr) And.left
+  grind
+
+-- Source p guesses α: for some q0, the event c = 1 is almost the event β p q0 = α r, and
+-- β p q0 takes each value rarely.
+theorem step1 (hu : Share N u) (u0 : 0 < u) (u1 : 4000 * u ≤ 1)
+    (F : Facts sp sq sr u C D1 D0 α τ a0 t0 β γ β0) :
+    (∃ q0, (sp.sum fun p => sr.sum fun r => ind (C p r ∧ β p q0 ≠ α r) +
+        ind (¬ C p r ∧ β p q0 = α r)) ≤ 3 * (u * u) ∧
+      ∀ v, sp.sum (fun p => (ind (β p q0 = v) : K)) ≤ 34 * u) ∧
+    (∀ v, u ≤ 5 * sr.sum fun r => ind (α r = v)) ∧
+    (∀ v, (sp.sum fun p => sq.sum fun q => (ind (β p q = v) : K)) ≤ 4 * u) ∧
+    pr3 sp sq sr (fun p q r => C p r ∧ β p q ≠ α r) ≤ u * u := by
+  obtain ⟨hα,top,rest⟩ := a_labels hu u0 u1 (fun p q r => C p r ∧ ¬ D1 q r) α β F.cell1
+    (fun p q r hp hq hr z => F.hit1 p q r hp hq hr z.1 z.2) F.mass1
+  have off : pr3 sp sq sr (fun p q r => C p r ∧ β p q ≠ α r) ≤ u * u := by
+    rw [← F.both]
+    refine pr3_le _ _ _ _ _ fun p q r hp hq hr z => ⟨z.1,Classical.byContradiction fun n => ?_⟩
+    exact z.2 (F.hit1 p q r hp hq hr z.1 n)
+  refine ⟨?_,hα,top,off⟩
+  have over : pr3 sp sq sr (fun p q r => ¬ C p r ∧ β p q = α r) ≤ 2 * (u * u) := by
+    have := pr3_le sp sq sr (fun p q r => ¬ C p r ∧ β p q = α r)
+      (fun p q r => β p q = α r ∧ ¬ (C p r ∧ ¬ D1 q r))
+      fun _ _ _ _ _ _ z => ⟨z.2,fun h => z.1 h.1⟩
+    grind
+  have sum : (sq.sum fun q => sp.sum fun p => sr.sum fun r => ind (C p r ∧ β p q ≠ α r) +
+      ind (¬ C p r ∧ β p q = α r)) ≤ 3 * (u * u) := by
+    rw [← sum_comm]
+    simp only [sum_add]
+    simp only [pr3] at off over
+    grind
+  obtain ⟨q0,h0⟩ := a_best sq _ _ sum
+  refine ⟨q0,h0,fun v => ?_⟩
+  let ρ : K := sr.sum fun r => ind (α r = v)
+  let x : K := sp.sum fun p => ind (β p q0 = v)
+  have hρ : u ≤ 5 * ρ := hα v
+  -- The event C with α = v is little more likely than α = v = β.
+  have c1 : (sp.sum fun p => sr.sum fun r => (ind (C p r ∧ α r = v) : K)) ≤
+      u * u + ρ * (4 * u) := by
+    have a := pr3_le sp sq sr (fun p q r => C p r ∧ α r = v)
+      (fun p q r => (C p r ∧ β p q ≠ α r) ∨ (α r = v ∧ β p q = v ∧ β p q = α r))
+      fun p q r _ _ _ z => by
+        by_cases e : β p q = α r
+        · exact .inr ⟨z.2,e.trans z.2,e⟩
+        · exact .inl ⟨z.1,e⟩
+    rw [pr3_or _ _ _ _ _ fun _ _ _ z => z.1.2 z.2.2.2] at a
+    have b := pr3_le sp sq sr (fun p q r => α r = v ∧ β p q = v ∧ β p q = α r)
+      (fun p q r => α r = v ∧ β p q = v) fun _ _ _ _ _ _ z => ⟨z.1,z.2.1⟩
+    have e : pr3 sp sq sr (fun p q r => α r = v ∧ β p q = v) =
+        ρ * sp.sum fun p => sq.sum fun q => ind (β p q = v) := by
+      simp only [pr3,ind_and,sum_mul_right,sum_mul,ρ]
+    have e' : pr3 sp sq sr (fun p q r => C p r ∧ α r = v) =
+        sp.sum fun p => sr.sum fun r => (ind (C p r ∧ α r = v) : K) := by
+      simp only [pr3,sum_const]
+    have t := OrderedRing.mul_le_mul_of_nonneg_left (top v) (by grind : 0 ≤ ρ)
+    rw [e] at b
+    rw [e'] at a
+    grind
+  have c2 : ρ * x ≤ (sp.sum fun p => sr.sum fun r => (ind (C p r ∧ α r = v) : K)) +
+      sp.sum fun p => sr.sum fun r => ind (C p r ∧ β p q0 ≠ α r) +
+        ind (¬ C p r ∧ β p q0 = α r) := by
+    have e : ρ * x = sp.sum fun p => sr.sum fun r => ind (α r = v ∧ β p q0 = v) := by
+      simp only [ind_and,sum_mul_right,sum_mul,ρ,x]
+    rw [e]
+    simp only [← sum_add]
+    refine sum_le _ _ _ fun p _ => sum_le _ _ _ fun r _ => ?_
+    have n1 : (0:K) ≤ ind (C p r ∧ α r = v) := ind_nonneg _
+    have n2 : (0:K) ≤ ind (C p r ∧ β p q0 ≠ α r) := ind_nonneg _
+    have n3 : (0:K) ≤ ind (¬ C p r ∧ β p q0 = α r) := ind_nonneg _
+    by_cases h : α r = v ∧ β p q0 = v
+    · rw [ind_true h]
+      by_cases c : C p r
+      · rw [ind_true ⟨c,h.1⟩]; grind
+      · rw [ind_true (P := ¬ C p r ∧ β p q0 = α r) ⟨c,h.2.trans h.1.symm⟩]; grind
+    · rw [ind_false h]; grind
+  show x ≤ 34 * u
+  apply Classical.byContradiction
+  intro no
+  have a := OrderedRing.mul_le_mul_of_nonneg_left (by grind : 34 * u ≤ x) (by grind : 0 ≤ ρ)
+  have b := OrderedRing.mul_le_mul_of_nonneg_left hρ (by grind : 0 ≤ u)
+  have c := OrderedRing.mul_pos u0 u0
+  grind
+
+-- Source q guesses τ: for some p0, the event D0 is almost the event γ p0 q = τ r.
+theorem step2 (hu : Share N u) (u0 : 0 < u) (u1 : 4000 * u ≤ 1)
+    (F : Facts sp sq sr u C D1 D0 α τ a0 t0 β γ β0)
+    (top : ∀ v, (sp.sum fun p => sq.sum fun q => (ind (β p q = v) : K)) ≤ 4 * u)
+    (off : pr3 sp sq sr (fun p q r => C p r ∧ β p q ≠ α r) ≤ u * u) :
+    (∃ p0, (sq.sum fun q => sr.sum fun r => ind (D0 q r ∧ γ p0 q ≠ τ r) +
+        ind (¬ D0 q r ∧ γ p0 q = τ r)) ≤ 9 * (u * u)) ∧
+    (∀ v, u ≤ 5 * sr.sum fun r => ind (τ r = v)) ∧
+    (sq.sum fun q => sr.sum fun r => (ind (D0 q r) : K)) ≤ u + 6 * (u * u) := by
+  obtain ⟨hτ,_,rest⟩ := a_labels hu u0 u1 (fun p q r => ¬ C p r ∧ D0 q r) τ γ F.cell2
+    (fun p q r hp hq hr z => F.hit2 p q r hp hq hr z.1 z.2) F.mass2
+  let d : K := sq.sum fun q => sr.sum fun r => ind (D0 q r)
+  let X : K := pr3 sp sq sr fun p q r => C p r ∧ D0 q r
+  have hd : d = X + u * (1 - u) := by
+    rw [← F.mass2]
+    show _ = pr3 _ _ _ _ + _
+    rw [← pr3_or _ _ _ _ _ fun _ _ _ z => z.2.1 z.1.1]
+    have e : (fun p q r => C p r ∧ D0 q r ∨ ¬ C p r ∧ D0 q r) = fun _ q r => D0 q r := by
+      funext p q r
+      refine propext ⟨fun z => z.elim And.right And.right,fun z => ?_⟩
+      by_cases c : C p r
+      · exact .inl ⟨c,z⟩
+      · exact .inr ⟨c,z⟩
+    rw [e]
+    simp only [pr3,sum_const,d]
+  -- Given r, the events C and D0 are independent, and C is unlikely.
+  have hX : X ≤ 4 * u * d + u * u := by
+    let c : R → K := fun r => sp.sum fun p => ind (C p r)
+    let e : R → K := fun r => sq.sum fun q => ind (D0 q r)
+    let w : R → K := fun r => sp.sum fun p => sq.sum fun q => ind (C p r ∧ β p q ≠ α r)
+    have eX : X = sr.sum fun r => c r * e r := by
+      simp only [X,pr3]
+      rw [sum_rotate]
+      simp only [ind_and,sum_mul_right,sum_mul,c,e]
+    have ed : d = sr.sum e := sum_comm _ _ _
+    have ew : sr.sum w ≤ u * u := by
+      have := off
+      simp only [pr3] at this
+      rw [sum_rotate] at this
+      exact this
+    have le : ∀ r, c r * e r ≤ 4 * u * e r + w r := by
+      intro r
+      have h : c r ≤ 4 * u + w r := by
+        have a : c r ≤ (sp.sum fun p => sq.sum fun q => (ind (β p q = α r) : K)) + w r := by
+          have i : c r = sp.sum fun p => sq.sum fun _ => ind (C p r) := by
+            simp only [sum_const,c]
+          rw [i]
+          simp only [w,← sum_add]
+          refine sum_le _ _ _ fun p _ => sum_le _ _ _ fun q _ => ?_
+          have n1 : (0:K) ≤ ind (C p r ∧ β p q ≠ α r) := ind_nonneg _
+          have n2 : (ind (C p r) : K) ≤ 1 := ind_le_one _
+          by_cases h : β p q = α r
+          · rw [ind_true h]; grind
+          · rw [ind_false h]
+            have := ind_mono (K := K) (fun z : C p r => And.intro z h)
+            grind
+        have := top (α r)
+        grind
+      have e0 : 0 ≤ e r ∧ e r ≤ 1 := chance sq _
+      have w0 : 0 ≤ w r := sum_ind_nonneg _ _ fun _ => sum_ind_nonneg _ _ fun _ => ind_nonneg _
+      have a := OrderedRing.mul_le_mul_of_nonneg_left h e0.1
+      have b := OrderedRing.mul_le_mul_of_nonneg_left e0.2 w0
+      grind
+    have s := sum_le sr _ _ fun r _ => le r
+    rw [sum_add,sum_mul,← ed,← eX] at s
+    grind
+  have uu := OrderedRing.mul_pos u0 u0
+  have X0 : 0 ≤ X := sum_ind_nonneg _ _ fun _ => sum_ind_nonneg _ _ fun _ =>
+    sum_ind_nonneg _ _ fun _ => ind_nonneg _
+  have X6 : X ≤ 6 * (u * u) := by
+    have a := OrderedRing.mul_le_mul_of_nonneg_left u1 X0
+    have b := OrderedRing.mul_nonneg (by grind : 0 ≤ u) (by grind : 0 ≤ u * u)
+    rw [hd] at hX
+    have e : 4 * u * (X + u * (1 - u)) = X * (4000 * u) / 1000 + 4 * (u * u) - 4 * (u * (u * u)) := by
+      grind
+    rw [e] at hX
+    generalize X * (4000 * u) = z at *
+    generalize u * (u * u) = z' at *
+    grind
+  refine ⟨?_,hτ,by show d ≤ _; grind⟩
+  have one : pr3 sp sq sr (fun p q r => D0 q r ∧ γ p q ≠ τ r) ≤ X :=
+    pr3_le _ _ _ _ _ fun p q r hp hq hr z => ⟨Classical.byContradiction fun n =>
+      z.2 (F.hit2 p q r hp hq hr n z.1),z.1⟩
+  have two := pr3_le sp sq sr (fun p q r => ¬ D0 q r ∧ γ p q = τ r)
+    (fun p q r => γ p q = τ r ∧ ¬ (¬ C p r ∧ D0 q r))
+    fun _ _ _ _ _ _ z => ⟨z.2,fun h => z.1 h.2⟩
+  refine a_best sp _ _ ?_
+  simp only [sum_add]
+  simp only [pr3] at one two rest
+  grind
+
+-- Every r lies in at most two of the N sets, and each of the others has its share.
+theorem slim (hu : Share N u) (u0 : 0 < u)
+    (wide : ∀ z : Fin N, 2 * u - 5 * (u * u) ≤ sr.sum fun r => ind (z = a0 r ∨ z = t0 r))
+    (z : Fin N) : sr.sum (fun r => (ind (z = a0 r ∨ z = t0 r) : K)) ≤ 7 * u := by
+  let f : Fin N → K := fun z => sr.sum fun r => ind (z = a0 r ∨ z = t0 r)
+  have tot : lsum (List.finRange N) f ≤ 2 := by
+    show lsum (List.finRange N) (fun z => sr.sum fun r => ind (z = a0 r ∨ z = t0 r)) ≤ 2
+    rw [lsum_swap]
+    have := sum_le sr _ (fun _ => (2:K)) fun r _ => b_two (a0 r) (t0 r)
+    rw [sum_const] at this
+    exact this
+  have low : lsum (List.finRange N) (fun _ : Fin N => 2 * u - 5 * (u * u)) = 2 - 5 * u := by
+    have e : (fun _ : Fin N => 2 * u - 5 * (u * u)) = fun _ => (2 - 5 * u) * u := by
+      funext _; grind
+    have h : lsum (List.finRange N) (fun _ => u) = 1 := hu
+    rw [e,lsum_mul,h]; grind
+  have t := a_term (List.finRange N) (fun z => f z - (2 * u - 5 * (u * u)))
+    (fun z => by have : _ ≤ f z := wide z; grind) z (List.mem_finRange z)
+  have e := a_add (List.finRange N) (fun z => f z - (2 * u - 5 * (u * u)))
+    fun _ => 2 * u - 5 * (u * u)
+  have e' : (fun z => f z - (2 * u - 5 * (u * u)) + (2 * u - 5 * (u * u))) = f := by
+    funext z; grind
+  rw [e',low] at e
+  have sq := OrderedRing.mul_pos u0 u0
+  show f z ≤ 7 * u
+  generalize u * u = w at *
+  grind
+
+-- If r is in the set of β0 p q then c = 1 or d = 1, so the two events cover that set.
+theorem step3 (F : Facts sp sq sr u C D1 D0 α τ a0 t0 β γ β0) (x : P → Fin N) (y : Q → Fin N)
+    (h1 : (sp.sum fun p => sr.sum fun r => ind (C p r ∧ x p ≠ α r) +
+      ind (¬ C p r ∧ x p = α r)) ≤ 3 * (u * u))
+    (h2 : (sq.sum fun q => sr.sum fun r => ind (D0 q r ∧ y q ≠ τ r) +
+      ind (¬ D0 q r ∧ y q = τ r)) ≤ 9 * (u * u))
+    (hD : (sq.sum fun q => sr.sum fun r => (ind (D0 q r) : K)) ≤ u + 6 * (u * u)) :
+    ∃ q1, (sp.sum fun p =>
+      sr.sum (fun r => ind (α r = x p ∧ ¬ (β0 p q1 = a0 r ∨ β0 p q1 = t0 r))) +
+      sr.sum (fun r => ind (τ r = y q1 ∧ ¬ (β0 p q1 = a0 r ∨ β0 p q1 = t0 r)))) ≤
+      36 * (u * u) := by
+  let G : P → Q → R → Prop := fun p q r => β0 p q = a0 r ∨ β0 p q = t0 r
+  let H : P → Q → R → K := fun p q r => ind (α r = x p ∧ ¬ G p q r) + ind (τ r = y q ∧ ¬ G p q r)
+  let e1 : P → R → K := fun p r => ind (C p r ∧ x p ≠ α r) + ind (¬ C p r ∧ x p = α r)
+  let e2 : Q → R → K := fun q r => ind (D0 q r ∧ y q ≠ τ r) + ind (¬ D0 q r ∧ y q = τ r)
+  have point : ∀ p q r, Live sp p → Live sq q → Live sr r →
+      H p q r + ind (G p q r) ≤ (ind (C p r) + e1 p r) + (ind (D0 q r) + e2 q r) := by
+    intro p q r hp hq hr
+    have m := F.miss p q r hp hq hr
+    simp only [H,e1,e2,G]
+    rw [eq_comm (a := α r),eq_comm (a := τ r)]
+    by_cases c : C p r <;> by_cases d : D0 q r <;> by_cases a : x p = α r <;>
+      by_cases b : y q = τ r <;> by_cases g : β0 p q = a0 r ∨ β0 p q = t0 r <;>
+      first
+      | exact absurd g fun g => g.elim (m c d).1 (m c d).2
+      | (simp [ind,c,d,a,b,g] <;> grind)
+  have all : (sp.sum fun p => sq.sum fun q => sr.sum fun r => H p q r + ind (G p q r)) ≤
+      sp.sum fun p => sq.sum fun q => sr.sum fun r =>
+        (ind (C p r) + e1 p r) + (ind (D0 q r) + e2 q r) :=
+    sum_le _ _ _ fun p hp => sum_le _ _ _ fun q hq => sum_le _ _ _ fun r hr =>
+      point p q r hp hq hr
+  simp only [sum_add,sum_const] at all
+  have hC : (sp.sum fun p => sr.sum fun r => (ind (C p r) : K)) = u := by
+    have e := pr3_or sp sq sr (fun p q r => C p r ∧ ¬ D1 q r) (fun p q r => C p r ∧ D1 q r)
+      fun _ _ _ h => h.1.2 h.2.2
+    rw [F.mass1,F.both] at e
+    have e' : (fun p q r => (C p r ∧ ¬ D1 q r) ∨ (C p r ∧ D1 q r)) =
+        fun p (_ : Q) r => C p r := by
+      funext p q r; exact propext ⟨fun h => h.elim And.left And.left,fun h =>
+        (Classical.em (D1 q r)).elim (fun d => .inr ⟨h,d⟩) fun d => .inl ⟨h,d⟩⟩
+    rw [e'] at e
+    simp only [pr3,sum_const] at e
+    rw [e]; grind
+  have hG : 2 * u - 5 * (u * u) ≤ sp.sum fun p => sq.sum fun q => sr.sum fun r =>
+      (ind (G p q r) : K) := by
+    have := sum_le sp (fun _ => 2 * u - 5 * (u * u)) (fun p => sq.sum fun q => sr.sum fun r =>
+      (ind (G p q r) : K)) fun p _ => by
+        have := sum_le sq (fun _ => 2 * u - 5 * (u * u)) (fun q => sr.sum fun r =>
+          (ind (G p q r) : K)) fun q _ => F.wide (β0 p q)
+        rwa [sum_const] at this
+    rwa [sum_const] at this
+  have k1 : (sp.sum fun p => sr.sum (e1 p)) ≤ 3 * (u * u) := h1
+  have k2 : (sq.sum fun q => sr.sum (e2 q)) ≤ 9 * (u * u) := h2
+  refine a_best sq _ _ ?_
+  rw [sum_comm]
+  have eH : (sp.sum fun p => sq.sum fun q => sr.sum fun r => H p q r) = sp.sum fun p =>
+      sq.sum fun q => sr.sum (fun r => ind (α r = x p ∧ ¬ (β0 p q = a0 r ∨ β0 p q = t0 r))) +
+        sr.sum (fun r => ind (τ r = y q ∧ ¬ (β0 p q = a0 r ∨ β0 p q = t0 r))) := by
+    simp only [H,G,sum_add]
+  rw [← eH]
+  have nn : 0 ≤ sp.sum fun p => sr.sum (e1 p) := sum_ind_nonneg _ _ fun p =>
+    sum_ind_nonneg _ _ fun r => by
+      have a : (0:K) ≤ ind (C p r ∧ x p ≠ α r) := ind_nonneg _
+      have b : (0:K) ≤ ind (¬ C p r ∧ x p = α r) := ind_nonneg _
+      show 0 ≤ ind _ + ind _
+      grind
+  generalize u * u = w at *
+  grind
+
+-- Most p are good. Three good p with different b would leave too little room for B, so
+-- the good p use at most two sets, and each set takes few of them.
+theorem finish {X Z : Type} (sp : Source K P) (sr : Source K R) (u0 : 0 < u)
+    (u1 : 4000 * u ≤ 1) (x : P → X) (b : P → Z) (α : R → X) (G : Z → R → Prop) (B : R → Prop)
+    (two : ∀ r z1 z2 z3, G z1 r → G z2 r → G z3 r → z1 = z2 ∨ z1 = z3 ∨ z2 = z3)
+    (hx : ∀ v, sp.sum (fun p => (ind (x p = v) : K)) ≤ 34 * u)
+    (hα : ∀ v, u ≤ 5 * sr.sum fun r => ind (α r = v))
+    (hB : u ≤ 5 * sr.sum fun r => ind (B r))
+    (hG : ∀ z, sr.sum (fun r => (ind (G z r) : K)) ≤ 7 * u)
+    (hd : (sp.sum fun p => sr.sum (fun r => ind (α r = x p ∧ ¬ G (b p) r)) +
+      sr.sum (fun r => ind (B r ∧ ¬ G (b p) r))) ≤ 36 * (u * u)) : False := by
+  let d : P → K := fun p => sr.sum (fun r => ind (α r = x p ∧ ¬ G (b p) r)) +
+    sr.sum (fun r => ind (B r ∧ ¬ G (b p) r))
+  have hd' : sp.sum d ≤ 36 * (u * u) := hd
+  have d1 : ∀ p, sr.sum (fun r => (ind (α r = x p ∧ ¬ G (b p) r) : K)) ≤ d p := fun p => by
+    have := (chance (K := K) sr fun r => B r ∧ ¬ G (b p) r).1
+    show _ ≤ _ + _
+    grind
+  have d2 : ∀ p, sr.sum (fun r => (ind (B r ∧ ¬ G (b p) r) : K)) ≤ d p := fun p => by
+    have := (chance (K := K) sr fun r => α r = x p ∧ ¬ G (b p) r).1
+    show _ ≤ _ + _
+    grind
+  have d0 : ∀ p, 0 ≤ d p := fun p => by
+    have := (chance (K := K) sr fun r => B r ∧ ¬ G (b p) r).1
+    have := d2 p
+    grind
+  let ok : P → Prop := fun p => 20 * d p ≤ u
+  have bad : sp.sum (fun p => (ind (¬ ok p) : K)) ≤ 720 * u := by
+    have l := sum_le sp (fun p => u * ind (¬ ok p)) (fun p => 20 * d p) fun p _ => by
+      have := d0 p
+      by_cases h : ok p
+      · rw [ind_false fun n => n h]; grind
+      · rw [ind_true h]
+        have : ¬ 20 * d p ≤ u := h
+        grind
+    rw [sum_mul,sum_mul] at l
+    apply Classical.byContradiction
+    intro n
+    have := OrderedRing.mul_pos u0 (by grind :
+      0 < sp.sum (fun p => (ind (¬ ok p) : K)) - 720 * u)
+    grind
+  have each : ∀ z, 3 * sp.sum (fun p => (ind (ok p ∧ b p = z) : K)) ≤ 4760 * u := by
+    intro z
+    have l := sum_le sp (fun p => (3 * u) * ind (ok p ∧ b p = z))
+      (fun p => 20 * sr.sum fun r => ind (x p = α r) * ind (G z r)) fun p _ => by
+        by_cases h : ok p ∧ b p = z
+        · rw [ind_true h]
+          obtain ⟨h,e⟩ := h
+          subst e
+          have h : 20 * d p ≤ u := h
+          have a := hα (x p)
+          have c := d1 p
+          have s := sum_add sr (fun r => (ind (α r = x p ∧ ¬ G (b p) r) : K))
+            fun r => ind (x p = α r) * ind (G (b p) r)
+          have s' := sum_le sr (fun r => (ind (α r = x p) : K))
+            (fun r => ind (α r = x p ∧ ¬ G (b p) r) + ind (x p = α r) * ind (G (b p) r))
+            fun r _ => by
+              by_cases i : α r = x p
+              · by_cases g : G (b p) r
+                · rw [ind_true i,ind_true i.symm,ind_true g,ind_false fun n => n.2 g]; grind
+                · rw [ind_true i,ind_true i.symm,ind_false g,ind_true ⟨i,g⟩]; grind
+              · rw [ind_false i,ind_false fun n => i n.1,ind_false fun n => i n.symm]; grind
+          grind
+        · rw [ind_false h]
+          have := sum_ind_nonneg sr (fun r => (ind (x p = α r) * ind (G z r) : K)) fun r =>
+            OrderedRing.mul_nonneg (ind_nonneg _) (ind_nonneg _)
+          grind
+    rw [sum_mul,sum_mul,sum_comm] at l
+    have m := sum_le sr (fun r => sp.sum fun p => (ind (x p = α r) * ind (G z r) : K))
+      (fun r => (34 * u) * ind (G z r)) fun r _ => by
+        rw [sum_mul_right]
+        exact OrderedRing.mul_le_mul_of_nonneg_right (hx (α r)) (ind_nonneg _)
+    rw [sum_mul] at m
+    have g := OrderedRing.mul_le_mul_of_nonneg_left (hG z) (by grind : 0 ≤ 34 * u)
+    apply Classical.byContradiction
+    intro n
+    have := OrderedRing.mul_pos u0 (by grind :
+      0 < 3 * sp.sum (fun p => (ind (ok p ∧ b p = z) : K)) - 4760 * u)
+    grind
+  have three : ∀ p1 p2 p3, ok p1 → ok p2 → ok p3 →
+      b p1 = b p2 ∨ b p1 = b p3 ∨ b p2 = b p3 := by
+    intro p1 p2 p3 o1 o2 o3
+    apply Classical.byContradiction
+    intro n
+    have l := sum_le sr (fun r => (ind (B r) : K)) (fun r => ind (B r ∧ ¬ G (b p1) r) +
+      ind (B r ∧ ¬ G (b p2) r) + ind (B r ∧ ¬ G (b p3) r)) fun r _ => by
+        have n1 : (0:K) ≤ ind (B r ∧ ¬ G (b p1) r) := ind_nonneg _
+        have n2 : (0:K) ≤ ind (B r ∧ ¬ G (b p2) r) := ind_nonneg _
+        have n3 : (0:K) ≤ ind (B r ∧ ¬ G (b p3) r) := ind_nonneg _
+        by_cases k : B r
+        · rw [ind_true k]
+          by_cases g1 : G (b p1) r
+          · by_cases g2 : G (b p2) r
+            · by_cases g3 : G (b p3) r
+              · exact absurd (two r _ _ _ g1 g2 g3) n
+              · rw [ind_true (⟨k,g3⟩ : B r ∧ ¬ G (b p3) r)]; grind
+            · rw [ind_true (⟨k,g2⟩ : B r ∧ ¬ G (b p2) r)]; grind
+          · rw [ind_true (⟨k,g1⟩ : B r ∧ ¬ G (b p1) r)]; grind
+        · rw [ind_false k]; grind
+    rw [sum_add,sum_add] at l
+    have := d2 p1
+    have := d2 p2
+    have := d2 p3
+    have o1 : 20 * d p1 ≤ u := o1
+    have o2 : 20 * d p2 ≤ u := o2
+    have o3 : 20 * d p3 ≤ u := o3
+    grind
+  have cover : ∃ z1 z2, ∀ p, ok p → b p = z1 ∨ b p = z2 := by
+    obtain ⟨p0,_⟩ := live_exists sp
+    by_cases h1 : ∃ p1, ok p1
+    · obtain ⟨p1,o1⟩ := h1
+      by_cases h2 : ∃ p2, ok p2 ∧ b p2 ≠ b p1
+      · obtain ⟨p2,o2,ne⟩ := h2
+        refine ⟨b p1,b p2,fun p o => ?_⟩
+        rcases three p p1 p2 o o1 o2 with e | e | e
+        · exact .inl e
+        · exact .inr e
+        · exact absurd e.symm ne
+      · exact ⟨b p1,b p1,fun p o => .inl (Classical.byContradiction fun e => h2 ⟨p,o,e⟩)⟩
+    · exact ⟨b p0,b p0,fun p o => absurd ⟨p,o⟩ h1⟩
+  obtain ⟨z1,z2,cov⟩ := cover
+  have l := sum_le sp (fun _ => (1:K)) (fun p => ind (¬ ok p) + ind (ok p ∧ b p = z1) +
+    ind (ok p ∧ b p = z2)) fun p _ => by
+      have n1 : (0:K) ≤ ind (ok p ∧ b p = z1) := ind_nonneg _
+      have n2 : (0:K) ≤ ind (ok p ∧ b p = z2) := ind_nonneg _
+      by_cases o : ok p
+      · rw [ind_false fun n : ¬ ok p => n o]
+        rcases cov p o with e | e
+        · rw [ind_true (⟨o,e⟩ : ok p ∧ b p = z1)]; grind
+        · rw [ind_true (⟨o,e⟩ : ok p ∧ b p = z2)]; grind
+      · rw [ind_true o]; grind
+  rw [sum_one,sum_add,sum_add] at l
+  have := each z1
+  have := each z2
+  grind
+
+-- No three independent sources satisfy these facts when u ≤ 1/4000.
+theorem no_facts (hu : Share N u) (u0 : 0 < u) (u1 : 4000 * u ≤ 1)
+    (F : Facts sp sq sr u C D1 D0 α τ a0 t0 β γ β0) : False := by
+  obtain ⟨⟨q0,h1,hx⟩,hα,top,off⟩ := step1 hu u0 u1 F
+  obtain ⟨⟨p0,h2⟩,hτ,hD⟩ := step2 hu u0 u1 F top off
+  obtain ⟨q1,hd⟩ := step3 F (fun p => β p q0) (fun q => γ p0 q) h1 h2 hD
+  refine finish sp sr u0 u1 (fun p => β p q0) (fun p => β0 p q1) α
+    (fun z r => z = a0 r ∨ z = t0 r) (fun r => τ r = γ p0 q1) ?_ hx hα (hτ _)
+    (slim hu u0 F.wide) hd
+  intro r z1 z2 z3 a b c
+  rcases a with a | a <;> rcases b with b | b <;> rcases c with c | c <;> grind
+
+end steps
+
+-- The law: b, α, τ are uniform on N values, a = (α,τ), c says b = α, d says b = τ.
+def Good (a : Fin N × Fin N) (b : Fin N) (c d : Bool) : Prop :=
+  c = decide (b = a.1) ∧ d = decide (b = a.2)
+
+abbrev Vis (N : Nat) : Fin 4 → Type := vis (Fin N × Fin N) (Fin N) Bool Bool
+
+-- The two-guess law: each of the N^3 events has chance 1/N^3.
+noncomputable def guess (N : Nat) (x : (i : Fin 4) → Vis N i) : K :=
+  ind (Good (N := N) (x 0) (x 1) (x 2) (x 3)) * (share N * share N * share N)
+
+section sums
+variable {Y : Type}
+
+-- The number N as an element of K.
+def c_n (K : Type) [Field K] (N : Nat) : K := lsum (List.finRange N) fun _ => 1
+
+omit [LE K] [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem c_const (k : K) : lsum (List.finRange N) (fun _ => k) = k * c_n K N := by
+  rw [c_n,← lsum_mul]
+  exact congrArg _ (funext fun _ => by grind)
+
+omit [LE K] [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem c_point (y : Fin N) (f : Fin N → K) :
+    lsum (List.finRange N) (fun x => ind (y = x) * f x) = f y :=
+  pick _ (List.nodup_finRange N) y f (List.mem_finRange y)
+
+-- A sum over x, y, b, each in Fin N.
+def c_sum3 (f : Fin N → Fin N → Fin N → K) : K :=
+  lsum (List.finRange N) fun x => lsum (List.finRange N) fun y =>
+    lsum (List.finRange N) fun b => f x y b
+
+omit [LE K] [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem c_sum3_congr (f g : Fin N → Fin N → Fin N → K) (h : ∀ x y b, f x y b = g x y b) :
+    c_sum3 f = c_sum3 g :=
+  congrArg c_sum3 (funext fun x => funext fun y => funext fun b => h x y b)
+
+omit [LE K] [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem c_ind (A : Prop) : (A ∧ (ind A : K) = 1) ∨ (¬ A ∧ (ind A : K) = 0) := by
+  by_cases h : A
+  · exact .inl ⟨h,ind_true h⟩
+  · exact .inr ⟨h,ind_false h⟩
+
+-- A sum of equal weights.
+omit [LE K] [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem c_weight (k : K) (xs : List Y) (f : Y → K) :
+    weighted (fun _ => k) xs f = lsum xs fun x => k * f x := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [lsum,weighted] at ih ⊢
+    rw [ih]; grind
+
+end sums
+
+section runs
+variable (sp : Source K P) (sq : Source K Q) (sr : Source K R)
+
+omit [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem c_ev (E F : P → Q → R → Prop) (h : ∀ p q r, E p q r ↔ F p q r) :
+    pr3 sp sq sr E = pr3 sp sq sr F :=
+  congrArg _ (funext fun p => funext fun q => funext fun r => propext (h p q r))
+
+-- The chance of an event about a and b, as a sum over all their values.
+omit [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem c_mass (A : R → Fin N × Fin N) (B : P → Q → Fin N) (S : P → Q → R → Prop)
+    (g : Fin N × Fin N → Fin N → K)
+    (h : ∀ a b, pr3 sp sq sr (fun p q r => A r = a ∧ B p q = b ∧ S p q r) = g a b)
+    (E : Fin N → Fin N → Fin N → Prop) :
+    pr3 sp sq sr (fun p q r => S p q r ∧ E (A r).1 (A r).2 (B p q)) =
+      c_sum3 fun x y b => ind (E x y b) * g (x,y) b := by
+  have e : ∀ x y b p q r, (ind (E x y b) * ind (A r = (x,y) ∧ B p q = b ∧ S p q r) : K) =
+      ind ((A r).1 = x) * (ind ((A r).2 = y) * (ind (B p q = b) *
+        ind (S p q r ∧ E x y b))) := by
+    intro x y b p q r
+    simp only [← ind_and]
+    refine congrArg ind (propext ⟨fun ⟨h0,h1,h2,h3⟩ => ?_,fun ⟨h0,h1,h2,h3,h4⟩ => ?_⟩)
+    · exact ⟨congrArg Prod.fst h1,congrArg Prod.snd h1,h2,h3,h0⟩
+    · exact ⟨h4,Prod.ext h0 h1,h2,h3⟩
+  simp only [← h,pr3,c_sum3,← sum_mul,lsum_swap,e,lsum_mul,c_point]
+
+end runs
+
+-- With n * u = 1, a count of events times u * u * u.
+omit [LE K] [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem c_share {u : K} (hu : Share N u) : u * c_n K N = 1 := by
+  rw [← c_const]; exact hu
+
+-- If the equations of X4 give the two-guess law, then all the facts hold.
+theorem facts_of_runs (sp : Source K P) (sq : Source K Q) (sr : Source K R) {u : K}
+    (hu : Share N u) (u0 : 0 < u)
+    (A : Bool → Bool → R → Fin N × Fin N) (B : Bool → Bool → P → Q → Fin N)
+    (C : P → R → Bool) (D : Bool → Q → R → Bool)
+    (h : ∀ a b c d, pr3 sp sq sr (fun p q r => A c d r = a ∧ B c d p q = b ∧
+      C p r = c ∧ D c q r = d) = ind (Good a b c d) * (u * u * u)) :
+    Facts sp sq sr u (fun p r => C p r = true) (fun q r => D true q r = true)
+      (fun q r => D false q r = true) (fun r => (A true false r).1) (fun r => (A false true r).2)
+      (fun r => (A false false r).1) (fun r => (A false false r).2) (B true false) (B false true)
+      (B false false) := by
+  have hn := c_share hu
+  have u3 : 0 < u * u * u := OrderedRing.mul_pos (OrderedRing.mul_pos u0 u0) u0
+  have good : ∀ c d p q r, Live sp p → Live sq q → Live sr r → C p r = c → D c q r = d →
+      Good (A c d r) (B c d p q) c d := by
+    intro c d p q r hp hq hr h1 h2
+    have pos := pr3_pos sp sq sr (fun p' q' r' => A c d r' = A c d r ∧ B c d p' q' = B c d p q ∧
+      C p' r' = c ∧ D c q' r' = d) hp hq hr ⟨rfl,rfl,h1,h2⟩
+    rw [h] at pos
+    apply Classical.byContradiction
+    intro n
+    rw [ind_false n] at pos
+    grind
+  have mass := fun c d => c_mass sp sq sr (A c d) (B c d) (fun p q r => C p r = c ∧ D c q r = d)
+    (fun a b => ind (Good a b c d) * (u * u * u)) fun a b => h a b c d
+  have hc : ∀ (p : P) (_ : Q) (r : R), ¬ C p r = true ↔ C p r = false :=
+    fun _ _ _ => Bool.eq_false_iff.symm
+  have hD : ∀ (c : Bool) (q : Q) (r : R), ¬ D c q r = true ↔ D c q r = false :=
+    fun _ _ _ => Bool.eq_false_iff.symm
+  refine ⟨fun z => ?_,fun p q r hp hq hr h1 h2 => ?_,?_,?_,fun z => ?_,
+    fun p q r hp hq hr h1 h2 => ?_,?_,fun p q r hp hq hr h1 h2 => ?_,fun z => ?_⟩
+  · refine (c_ev sp sq sr _ _ fun p q r => by simp only [hD]).trans
+      ((mass true false fun x _ b => x = z ∧ b = z).trans ?_)
+    rw [c_sum3_congr _ (fun x y b => ind (z = x) * (ind (z = b) * (u * u * u +
+      ind (z = y) * -(u * u * u)))) fun x y b => ?_]
+    · simp only [c_sum3,lsum_mul,a_add,c_point,c_const]
+      grind
+    · simp only [Good]
+      rcases c_ind (K := K) (z = x) with ⟨a,e⟩ | ⟨a,e⟩ <;>
+      rcases c_ind (K := K) (z = b) with ⟨a',e'⟩ | ⟨a',e'⟩ <;>
+      rcases c_ind (K := K) (z = y) with ⟨a2,e2⟩ | ⟨a2,e2⟩ <;>
+      rw [e,e',e2] <;> simp [ind] <;> grind
+  · exact of_decide_eq_true (good true false p q r hp hq hr h1 ((hD _ _ _).mp h2)).1.symm
+  · refine (c_ev sp sq sr _ _ fun p q r => by simp only [hD,and_true]).trans
+      ((mass true false fun _ _ _ => True).trans ?_)
+    rw [c_sum3_congr _ (fun x y b => ind (x = b) * (u * u * u +
+      ind (x = y) * -(u * u * u))) fun x y b => ?_]
+    · simp only [c_sum3,lsum_mul,a_add,c_point,c_const]
+      grind
+    · simp only [Good]
+      rcases c_ind (K := K) (x = b) with ⟨a,e⟩ | ⟨a,e⟩ <;>
+      rcases c_ind (K := K) (x = y) with ⟨a',e'⟩ | ⟨a',e'⟩ <;>
+      rw [e,e'] <;> simp [ind] <;> grind
+  · refine (c_ev sp sq sr _ _ fun p q r => by simp only [and_true]).trans
+      ((mass true true fun _ _ _ => True).trans ?_)
+    rw [c_sum3_congr _ (fun x y b => ind (x = b) * (ind (x = y) * (u * u * u))) fun x y b => ?_]
+    · simp only [c_sum3,lsum_mul,c_point,c_const]
+      grind
+    · simp only [Good]
+      rcases c_ind (K := K) (x = b) with ⟨a,e⟩ | ⟨a,e⟩ <;>
+      rcases c_ind (K := K) (x = y) with ⟨a',e'⟩ | ⟨a',e'⟩ <;>
+      rw [e,e'] <;> simp [ind] <;> grind
+  · refine (c_ev sp sq sr _ _ fun p q r => by simp only [hc p q r]).trans
+      ((mass false true fun _ y b => y = z ∧ b = z).trans ?_)
+    rw [c_sum3_congr _ (fun x y b => ind (z = y) * (ind (z = b) * (u * u * u +
+      ind (z = x) * -(u * u * u)))) fun x y b => ?_]
+    · simp only [c_sum3,lsum_mul,a_add,c_point,c_const]
+      grind
+    · simp only [Good]
+      rcases c_ind (K := K) (z = x) with ⟨a,e⟩ | ⟨a,e⟩ <;>
+      rcases c_ind (K := K) (z = b) with ⟨a',e'⟩ | ⟨a',e'⟩ <;>
+      rcases c_ind (K := K) (z = y) with ⟨a2,e2⟩ | ⟨a2,e2⟩ <;>
+      rw [e,e',e2] <;> simp [ind] <;> grind
+  · exact of_decide_eq_true (good false true p q r hp hq hr ((hc p q r).mp h1) h2).2.symm
+  · refine (c_ev sp sq sr _ _ fun p q r => by simp only [hc p q r,and_true]).trans
+      ((mass false true fun _ _ _ => True).trans ?_)
+    rw [c_sum3_congr _ (fun x y b => ind (y = b) * (u * u * u +
+      ind (x = y) * -(u * u * u))) fun x y b => ?_]
+    · simp only [c_sum3,lsum_mul,a_add,c_point,c_const]
+      grind
+    · simp only [Good]
+      rcases c_ind (K := K) (y = b) with ⟨a,e⟩ | ⟨a,e⟩ <;>
+      rcases c_ind (K := K) (x = y) with ⟨a',e'⟩ | ⟨a',e'⟩ <;>
+      rw [e,e'] <;> simp [ind] <;> grind
+  · have g := good false false p q r hp hq hr ((hc p q r).mp h1) ((hD _ _ _).mp h2)
+    exact ⟨of_decide_eq_false g.1.symm,of_decide_eq_false g.2.symm⟩
+  · have le : pr3 sp sq sr (fun p q r => (C p r = false ∧ D false q r = false) ∧
+        (z = (A false false r).1 ∨ z = (A false false r).2)) ≤
+        sr.sum fun r => ind (z = (A false false r).1 ∨ z = (A false false r).2) := by
+      refine Std.le_trans (pr3_le sp sq sr _ (fun _ _ r => z = (A false false r).1 ∨
+        z = (A false false r).2) fun _ _ _ _ _ _ e => e.2) ?_
+      simp only [pr3,sum_const]
+      exact Std.le_refl _
+    refine Std.le_trans ?_ le
+    rw [mass false false fun x y _ => z = x ∨ z = y]
+    rw [c_sum3_congr _ (fun x y b =>
+      ind (z = x) * (u * u * u + (ind (z = b) * -(u * u * u) + (ind (y = b) * -(u * u * u) +
+        ind (z = y) * (ind (z = b) * (u * u * u))))) +
+      (ind (z = y) * (u * u * u + (ind (z = b) * -(u * u * u) + (ind (x = b) * -(u * u * u) +
+        ind (z = x) * (ind (z = b) * (u * u * u))))) +
+      ind (z = x) * (ind (z = y) * (-(u * u * u) + ind (z = b) * (u * u * u)))))
+      fun x y b => ?_]
+    · simp only [c_sum3,lsum_mul,a_add,c_point,c_const]
+      have e1 : u * u * (u * (c_n K N * c_n K N)) = u := by grind
+      have e2 : -(u * u * u) * c_n K N = -(u * u) := by grind
+      rw [e1,e2]; grind
+    · simp only [Good]
+      rcases c_ind (K := K) (z = x) with ⟨a,e⟩ | ⟨a,e⟩ <;>
+      rcases c_ind (K := K) (z = y) with ⟨a',e'⟩ | ⟨a',e'⟩ <;>
+      rcases c_ind (K := K) (z = b) with ⟨a2,e2⟩ | ⟨a2,e2⟩ <;>
+      rcases c_ind (K := K) (x = b) with ⟨a3,e3⟩ | ⟨a3,e3⟩ <;>
+      rcases c_ind (K := K) (y = b) with ⟨a4,e4⟩ | ⟨a4,e4⟩ <;>
+      rw [e,e',e2,e3,e4] <;> simp [ind] <;> grind
+
+omit [LE K] [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem c_len {Y : Type} (xs : List Y) : lsum xs (fun _ => (1:K)) =
+    Semiring.natCast.natCast xs.length := by
+  induction xs with
+  | nil => simp only [lsum,weighted,List.length_nil,Semiring.natCast_zero]
+  | cons x xs ih =>
+    simp only [lsum,weighted] at ih ⊢
+    refine Eq.trans ?_ (Semiring.natCast_succ (α := K) xs.length).symm
+    rw [ih]; grind
+
+theorem c_big {m : Nat} (h : m ≤ N) : (Semiring.natCast.natCast m : K) ≤ c_n K N := by
+  rw [c_n,c_len,List.length_finRange]
+  exact OrderedRing.natCast_le_natCast_of_le _ _ h
+
+theorem c_pos (hN : 0 < N) : 0 < c_n K N := by
+  have h : (1:K) ≤ c_n K N :=
+    Std.le_trans (Std.le_of_eq (Semiring.natCast_one (α := K)).symm) (c_big (K := K) (m := 1) hN)
+  grind
+
+-- For N > 0 the number 1/N is positive, and N copies of it add up to 1.
+theorem share_ok (hN : 0 < N) : Share N (share N : K) ∧ 0 < (share N : K) := by
+  have p := c_pos (K := K) hN
+  have e : (share N : K) = 1 / c_n K N := rfl
+  have one : (share N : K) * c_n K N = 1 := by rw [e]; grind
+  refine ⟨(c_const _).trans one,?_⟩
+  apply Classical.byContradiction
+  intro n
+  have := OrderedRing.mul_le_mul_of_nonneg_right (by grind : (share N : K) ≤ 0) (Std.le_of_lt p)
+  grind
+
+theorem share_small (hN : 4000 ≤ N) : 4000 * (share N : K) ≤ 1 := by
+  obtain ⟨a,p⟩ := share_ok (K := K) (N := N) (by omega)
+  have s := c_share a
+  have h := c_big (K := K) hN
+  have h' : (4000 : K) ≤ c_n K N := by rw [Semiring.ofNat_eq_natCast]; exact h
+  have := OrderedRing.mul_le_mul_of_nonneg_left h' (Std.le_of_lt p)
+  grind
+
+-- X4 does not realize the two-guess law when N ≥ 4000.
+theorem guess_not_x4 (hN : 4000 ≤ N) : ¬ Realizes K x4 (Vis N) (guess N) := by
+  intro real
+  obtain ⟨Z,J,A,B,C,D,h⟩ := to_x4 real
+  obtain ⟨a,p⟩ := share_ok (K := K) (N := N) (by omega)
+  exact no_facts a p (share_small hN) (facts_of_runs J J J a p A B C D
+    fun a b c d => (h (tup a b c d)).symm)
+
+-- The graph b→d with latents {a,c}, {b,c}, {a,d}.
+def last : MDAG 4 := graph [(1,3)] [[0,2],[1,2],[0,3]] (fun | 3 => 1 | _ => 0) (by decide)
+
+def c_three {Z : Type} (p q r : Z) : Fin 3 → Z
+  | 0 => p
+  | 1 => q
+  | 2 => r
+
+-- Three copies of a latent that run a mechanism of the graph onto sol give the law of sol.
+omit [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem c_three_realized {X : Fin 4 → Type} {Z : Type} (E : List (Fin 4 × Fin 4))
+    (F : List (List (Fin 4))) (rank : Fin 4 → Nat) (hr : ∀ i j, (i,j) ∈ E → rank i < rank j)
+    (grp : Fin 3 → List (Fin 4)) (hg : ∀ l, grp l ∈ F ∧ ∃ i, i ∈ grp l) (s : Source K Z)
+    (f : (i : Fin 4) → ((l : Fin 3) → i ∈ grp l → Z) →
+      ((j : Fin 4) → (j,i) ∈ E → X j) → X i)
+    (sol : Z → Z → Z → (i : Fin 4) → X i)
+    (hf : ∀ p q r i, f i (fun l _ => c_three p q r l) (fun j _ => sol p q r j) = sol p q r i) :
+    Realizes K (graph E F rank hr) X fun x => pr3 s s s fun p q r => sol p q r = x := by
+  let M : Mechanism K (graph E F rank hr) X :=
+    ⟨3,fun _ => Z,fun _ => s,fun l i => i ∈ grp l,
+      fun l => ⟨(hg l).2,.inr ⟨grp l,(hg l).1,fun _ h => h⟩⟩,f⟩
+  refine ⟨M,fun x => ?_⟩
+  let V : (Fin 3 → Z) → K := fun z => ind (∀ i, f i (fun l _ => z l) (fun j _ => x j) = x i)
+  show (s.sum fun p => s.sum fun q => s.sum fun r => V fun l => Fin.cases p (fun m : Fin 2 =>
+    Fin.cases q (fun o : Fin 1 => Fin.cases r (fun t : Fin 0 => t.elim0) o) m) l) = _
+  refine c_ev s s s _ _ fun p q r => ?_
+  have z : (fun l : Fin 3 => (Fin.cases p (fun m : Fin 2 => Fin.cases q (fun o : Fin 1 =>
+      Fin.cases r (fun t : Fin 0 => t.elim0) o) m) l : Z)) = c_three p q r := by
+    funext l
+    have e : ∀ l : Fin 3, l = 0 ∨ l = 1 ∨ l = 2 := by decide
+    rcases e l with rfl | rfl | rfl <;> rfl
+  rw [z]
+  refine ⟨fun h => ?_,fun h => ?_⟩
+  · exact solution_unique M (c_three p q r) (sol p q r) x (hf p q r) h
+  · rw [← h]; exact hf p q r
+
+-- The uniform source on N values.
+noncomputable def c_flat (hN : 0 < N) : Source K (Fin N) :=
+  ⟨List.finRange N,fun _ => share N,fun _ => Std.le_of_lt (share_ok hN).2,by
+    refine Eq.trans ?_ (share_ok (K := K) hN).1
+    exact (c_weight _ _ _).trans (congrArg _ (funext fun _ => by grind))⟩
+
+theorem c_flat_sum (hN : 0 < N) (f : Fin N → K) :
+    (c_flat hN).sum f = lsum (List.finRange N) fun x => share N * f x := c_weight _ _ _
+
+theorem c_flat_point (hN : 0 < N) (a : Fin N) :
+    (c_flat (K := K) hN).sum (fun x => ind (x = a)) = share N := by
+  have e : ∀ x, (share N * ind (x = a) : K) = ind (a = x) * share N := by
+    intro x
+    rw [show (x = a) = (a = x) from propext ⟨Eq.symm,Eq.symm⟩]; grind
+  simp only [c_flat_sum,e,c_point]
+
+-- If the event fixes all three uniform values, it has chance 1/N^3 or 0.
+theorem c_cell (hN : 0 < N) (S : Fin N → Fin N → Fin N → Prop) (a b c : Fin N) (G : Prop)
+    (h : ∀ p q r, S p q r ↔ (p = a ∧ q = b ∧ r = c) ∧ G) :
+    pr3 (c_flat (K := K) hN) (c_flat hN) (c_flat hN) S =
+      ind G * (share N * share N * share N) := by
+  rw [c_ev _ _ _ _ _ h]
+  simp only [pr3,ind_and,sum_mul,sum_mul_right,c_flat_point]
+  grind
+
+-- The last graph realizes the two-guess law: α, b, τ are its three latents.
+theorem guess_last (hN : 0 < N) : Realizes K last (Vis N) (guess N) := by
+  have r := c_three_realized (K := K) (X := Vis N) [(1,3)] [[0,2],[1,2],[0,3]]
+    (fun | 3 => 1 | _ => 0) (by decide) (fun | 0 => [0,2] | 1 => [1,2] | 2 => [0,3]) (by decide)
+    (c_flat hN)
+    (fun
+      | 0 => fun z _ => ((z 0 (by decide),z 2 (by decide)) : Fin N × Fin N)
+      | 1 => fun z _ => (z 1 (by decide) : Fin N)
+      | 2 => fun z _ => decide (z 1 (by decide) = z 0 (by decide))
+      | 3 => fun z x =>
+        let b : Fin N := x 1 (by decide)
+        decide (b = z 2 (by decide)))
+    (fun p q r => tup (p,r) q (decide (q = p)) (decide (q = r)))
+    (fun p q r => four.mpr ⟨rfl,rfl,rfl,rfl⟩)
+  obtain ⟨M,hM⟩ := r
+  refine ⟨M,fun x => (hM x).trans ?_⟩
+  refine c_cell hN _ (x 0 : Fin N × Fin N).1 (x 1) (x 0 : Fin N × Fin N).2 _ fun p q r =>
+    ⟨fun h => ?_,fun ⟨⟨h0,h1,h2⟩,h3,h4⟩ => ?_⟩
+  · subst h; exact ⟨⟨rfl,rfl,rfl⟩,rfl,rfl⟩
+  · subst h0; subst h1; subst h2
+    exact funext (four.mpr ⟨rfl,rfl,h3.symm,h4.symm⟩)
+
+-- Claim C29: X4 does not observationally dominate the last open graph.
+theorem x4_not_dominates_last : ¬ Dominates K x4 last := by
+  intro h
+  have e : Interpretations.Enum (Fin 4000) := ⟨List.finRange 4000,List.mem_finRange⟩
+  have ee : Interpretations.Enum (Fin 4000 × Fin 4000) :=
+    ⟨(List.finRange 4000).flatMap fun a => (List.finRange 4000).map (Prod.mk a),fun ⟨a,b⟩ =>
+      List.mem_flatMap.mpr ⟨a,List.mem_finRange a,
+        List.mem_map.mpr ⟨b,List.mem_finRange b,rfl⟩⟩⟩
+  have eb := Interpretations.enum_bool
+  exact guess_not_x4 (Nat.le_refl 4000) (h (Vis 4000) (four.mpr ⟨ee,e,eb,eb⟩) _
+    (guess_last (by omega)))
+
+end Figure32a.TwoGuess
