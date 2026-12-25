@@ -11369,3 +11369,343 @@ theorem expect_one : ∀ (m : Nat) (Z : Fin m → Type) (s : (l : Fin m) → Sou
 
 end
 end Figure32a.Conjecture2
+
+-- Panel (g) and the spokes graph as marginalized DAGs, and claim C22 in the terms of
+-- Conjecture 2. Nodes 0, 1, 2, 3 are a, b, c, d.
+namespace Figure32a.Conjecture2
+open Lean.Grind Both Paper Refute SwapLaw
+
+variable {K : Type} [Field K] [LE K] [LT K] [Std.IsLinearOrder K]
+  [Std.LawfulOrderLT K] [OrderedRing K]
+
+theorem four {P : Fin 4 → Prop} : (∀ i, P i) ↔ P 0 ∧ P 1 ∧ P 2 ∧ P 3 := by
+  constructor
+  · exact fun h => ⟨h 0,h 1,h 2,h 3⟩
+  · rintro ⟨h0,h1,h2,h3⟩ i
+    have e : ∀ i : Fin 4, i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by decide
+    rcases e i with rfl | rfl | rfl | rfl <;> assumption
+
+-- The arrows a→b, b→c, b→d, c→d.
+def gEdge (i j : Fin 4) : Prop :=
+  (i = 0 ∧ j = 1) ∨ (i = 1 ∧ j = 2) ∨ (i = 1 ∧ j = 3) ∨ (i = 2 ∧ j = 3)
+
+-- Nonempty subsets of three given node sets, each given by its missing nodes.
+def under (F G H : Fin 4 → Prop) (S : Fin 4 → Prop) : Prop :=
+  (∃ i, S i) ∧ ((∀ i, S i → F i) ∨ (∀ i, S i → G i) ∨ (∀ i, S i → H i))
+
+theorem under_down {F G H S T : Fin 4 → Prop} (s : under F G H S) (t : ∀ i, T i → S i)
+    (ne : ∃ i, T i) : under F G H T :=
+  ⟨ne,s.2.imp (fun h i q => h i (t i q)) (Or.imp (fun h i q => h i (t i q))
+    fun h i q => h i (t i q))⟩
+
+-- Panel (g): latents {a,d}, {a,c}, {b,c,d}.
+def panelGraph : MDAG 4 where
+  edge := gEdge
+  acyclic := ⟨fun i => i.val,by unfold gEdge; decide⟩
+  face := under (fun i => i = 0 ∨ i = 3) (fun i => i = 0 ∨ i = 2) (fun i => i ≠ 0)
+  single i := by
+    refine ⟨⟨i,rfl⟩,?_⟩
+    by_cases h : i = 0
+    · exact .inl fun j e => .inl (e.trans h)
+    · exact .inr (.inr fun j e => e ▸ h)
+  nonempty _ h := h.1
+  down _ _ := under_down
+
+-- The spokes graph: no arrows, latents {a,b}, {a,c}, {a,d}.
+def spokesGraph : MDAG 4 where
+  edge _ _ := False
+  acyclic := ⟨fun _ => 0,fun _ _ h => h.elim⟩
+  face := under (fun i => i = 0 ∨ i = 1) (fun i => i = 0 ∨ i = 2) (fun i => i = 0 ∨ i = 3)
+  single i := by
+    refine ⟨⟨i,rfl⟩,?_⟩
+    have e : ∀ i : Fin 4, i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by decide
+    rcases e i with rfl | rfl | rfl | rfl
+    · exact .inl fun j e => .inl e
+    · exact .inl fun j e => .inr e
+    · exact .inr (.inl fun j e => .inr e)
+    · exact .inr (.inr fun j e => .inr e)
+  nonempty _ h := h.1
+  down _ _ := under_down
+
+-- Four alphabets, and four values, indexed by the nodes.
+def vis (α β γ δ : Type) : Fin 4 → Type
+  | 0 => α
+  | 1 => β
+  | 2 => γ
+  | 3 => δ
+
+def tup {α β γ δ : Type} (a : α) (b : β) (c : γ) (d : δ) : (i : Fin 4) → vis α β γ δ i
+  | 0 => a
+  | 1 => b
+  | 2 => c
+  | 3 => d
+
+section product
+
+omit [LE K] [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem weighted_map' {X Y : Type} (p : Y → K) (g : X → Y) (xs : List X) (f : Y → K) :
+    weighted p (xs.map g) f = weighted (fun x => p (g x)) xs fun x => f (g x) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp only [List.map_cons,weighted,ih]
+
+def glue {m : Nat} {Z : Fin (m + 1) → Type} (x : Z 0 × ((l : Fin m) → Z l.succ)) :
+    (l : Fin (m + 1)) → Z l := fun l => Fin.cases x.1 x.2 l
+
+-- All latents of a mechanism as one source.
+def joint : (m : Nat) → (Z : Fin m → Type) → ((l : Fin m) → Source K (Z l)) →
+    Source K ((l : Fin m) → Z l)
+  | 0, _, _ => ⟨[fun l => l.elim0],fun _ => 1,fun _ => by grind,by simp only [weighted]; grind⟩
+  | m + 1, Z, s =>
+    let t := prod (s 0) (joint m (fun l => Z l.succ) fun l => s l.succ)
+    ⟨t.states.map glue,fun r => t.prob (r 0,fun l => r l.succ),fun _ => t.nn _,by
+      rw [weighted_map']; exact t.total⟩
+
+theorem joint_succ (m : Nat) (Z : Fin (m + 1) → Type) (s : (l : Fin (m + 1)) → Source K (Z l))
+    (f : ((l : Fin (m + 1)) → Z l) → K) : (joint (m + 1) Z s).sum f =
+      (s 0).sum fun z => (joint m (fun l => Z l.succ) fun l => s l.succ).sum fun r =>
+        f (glue (z,r)) := by
+  exact (weighted_map' _ _ _ _).trans (sum_prod _ _ fun z => f (glue z))
+
+theorem joint_expect : ∀ (m : Nat) (Z : Fin m → Type) (s : (l : Fin m) → Source K (Z l))
+    (f : ((l : Fin m) → Z l) → K), (joint m Z s).sum f = expect m Z s f
+  | 0, _, _, f => by simp only [joint,Source.sum,weighted,expect]; grind
+  | m + 1, Z, s, f => by
+    rw [joint_succ]
+    simp only [expect,joint_expect m]
+    rfl
+
+omit [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem sum_comm {X Y : Type} (s : Source K X) (t : Source K Y) (f : X → Y → K) :
+    (s.sum fun x => t.sum fun y => f x y) = t.sum fun y => s.sum fun x => f x y := by
+  unfold Source.sum
+  induction s.states with
+  | nil =>
+    simp only [weighted]
+    exact (sum_const t 0).symm
+  | cons x xs ih =>
+    simp only [weighted]
+    rw [ih]
+    exact ((sum_add t _ _).trans (by rw [sum_mul]; rfl)).symm
+
+-- Reading each latent from one of two independent copies changes nothing.
+theorem two_copies : ∀ (m : Nat) (Z : Fin m → Type) (s : (l : Fin m) → Source K (Z l))
+    (c : Fin m → Bool) (f : ((l : Fin m) → Z l) → K),
+    ((joint m Z s).sum fun u => (joint m Z s).sum fun v => f fun l => if c l then u l else v l) =
+      (joint m Z s).sum f
+  | 0, Z, s, c, f => by
+    have e : ∀ x y : (l : Fin 0) → Z l, x = y := fun x y => funext fun l => l.elim0
+    have h : ∀ u v : (l : Fin 0) → Z l, f (fun l => if c l then u l else v l) = f u :=
+      fun u v => congrArg f (e _ _)
+    simp only [h,sum_const]
+  | m + 1, Z, s, c, f => by
+    have ih := two_copies m (fun l => Z l.succ) (fun l => s l.succ) fun l => c l.succ
+    have g : ∀ (x y : Z 0) (r t : (l : Fin m) → Z l.succ),
+        (fun l => if c l then glue (Z := Z) (x,r) l else glue (y,t) l) =
+        glue (if c 0 then x else y,fun l => if c l.succ then r l else t l) := by
+      intro x y r t
+      funext l
+      refine Fin.cases rfl (fun _ => rfl) l
+    simp only [joint_succ,g]
+    have step : ∀ x, ((joint m (fun l => Z l.succ) fun l => s l.succ).sum fun r =>
+        (s 0).sum fun y => (joint m (fun l => Z l.succ) fun l => s l.succ).sum fun t =>
+          f (glue (if c 0 then x else y,fun l => if c l.succ then r l else t l))) =
+        (s 0).sum fun y => (joint m (fun l => Z l.succ) fun l => s l.succ).sum fun r =>
+          f (glue (if c 0 then x else y,r)) := by
+      intro x
+      rw [sum_comm]
+      congr 1
+      funext y
+      exact ih fun r => f (glue (if c 0 then x else y,r))
+    simp only [step]
+    cases c 0
+    · simp only [Bool.false_eq_true,if_false,sum_const]
+    · simp only [if_true,sum_const]
+
+end product
+
+-- Every law of the marginalized DAG of panel (g) is a law of the panel (g) model used
+-- in the exclusion proofs.
+theorem to_panelG {α β γ δ : Type} [DecidableEq α] [DecidableEq β] [DecidableEq γ]
+    [DecidableEq δ] {p : ((i : Fin 4) → vis α β γ δ i) → K}
+    (h : Realizes K panelGraph (vis α β γ δ) p) :
+    panelG α β γ δ fun x => p (tup x.1 x.2.1 x.2.2.1 x.2.2.2) := by
+  classical
+  obtain ⟨M,hM⟩ := h
+  -- cu: read from the {a,d} copy. cv: read from the {a,c} copy. Otherwise {b,c,d}.
+  let cu : Fin M.m → Bool := fun l => decide (∀ i, M.reads l i → i = 0 ∨ i = 3)
+  let cv : Fin M.m → Bool := fun l => decide (∀ i, M.reads l i → i = 0 ∨ i = 2)
+  let mix : ((l : Fin M.m) → M.Z l) → ((l : Fin M.m) → M.Z l) → ((l : Fin M.m) → M.Z l) →
+    (l : Fin M.m) → M.Z l := fun u v w l => if cu l then u l else if cv l then v l else w l
+  have face : ∀ l, cu l = false → cv l = false → ¬ M.reads l 0 := by
+    intro l h1 h2 h0
+    rcases (M.is_face l).2 with f | f | f
+    · exact absurd (decide_eq_true f) (by rw [show decide _ = cu l from rfl,h1]; decide)
+    · exact absurd (decide_eq_true f) (by rw [show decide _ = cv l from rfl,h2]; decide)
+    · exact f 0 h0 rfl
+  let J := joint M.m M.Z M.source
+  let A : ((l : Fin M.m) → M.Z l) → ((l : Fin M.m) → M.Z l) → Unit → α := fun u v _ =>
+    M.f 0 (fun l _ => mix u v u l) fun j e => absurd e (by revert j; unfold panelGraph gEdge; decide)
+  let B : α → ((l : Fin M.m) → M.Z l) → Unit → β := fun a w _ =>
+    M.f 1 (fun l _ => w l) fun j e =>
+      (show j = 0 by revert e; revert j; unfold panelGraph gEdge; decide) ▸ a
+  let C : β → ((l : Fin M.m) → M.Z l) → ((l : Fin M.m) → M.Z l) → Unit → γ := fun b v w _ =>
+    M.f 2 (fun l _ => mix w v w l) fun j e =>
+      (show j = 1 by revert e; revert j; unfold panelGraph gEdge; decide) ▸ b
+  let D : β → γ → ((l : Fin M.m) → M.Z l) → ((l : Fin M.m) → M.Z l) → Unit → δ :=
+    fun b c u w _ => M.f 3 (fun l _ => mix u w w l) fun j e =>
+      if h : j = 1 then h ▸ b else
+        (show j = 2 by revert h; revert e; revert j; unfold panelGraph gEdge; decide) ▸ c
+  let N : PanelG K α β γ δ := ⟨_,_,_,Unit,Unit,Unit,Unit,J,J,J,ThreeNode.unit,ThreeNode.unit,
+    ThreeNode.unit,ThreeNode.unit,A,B,C,D⟩
+  refine ⟨N,?_⟩
+  rintro ⟨a,b,c,d⟩
+  have key : ∀ u v w, (N.out w () u () () v () = (a,b,c,d)) ↔
+      ∀ i, M.f i (fun l _ => mix u v w l) (fun j _ => tup a b c d j) = tup a b c d i := by
+    intro u v w
+    have h0 : M.f 0 (fun l _ => mix u v w l) (fun j _ => tup a b c d j) = A u v () := by
+      show _ = M.f 0 _ _
+      congr 1
+      · funext l r
+        simp only [mix]
+        cases h1 : cu l <;> cases h2 : cv l <;> simp
+        exact absurd r (face l h1 h2)
+      · funext j e
+        exact absurd e (by revert j; unfold panelGraph gEdge; decide)
+    have h1 : M.f 1 (fun l _ => mix u v w l) (fun j _ => tup a b c d j) = B a w () := by
+      show _ = M.f 1 _ _
+      congr 1
+      · funext l r
+        have n1 : cu l = false := decide_eq_false fun f => absurd (f 1 r) (by decide)
+        have n2 : cv l = false := decide_eq_false fun f => absurd (f 1 r) (by decide)
+        simp [mix,n1,n2]
+      · funext j e
+        have q : j = 0 := by revert e; revert j; unfold panelGraph gEdge; decide
+        subst q; rfl
+    have h2 : M.f 2 (fun l _ => mix u v w l) (fun j _ => tup a b c d j) = C b v w () := by
+      show _ = M.f 2 _ _
+      congr 1
+      · funext l r
+        have n1 : cu l = false := decide_eq_false fun f => absurd (f 2 r) (by decide)
+        simp [mix,n1]
+      · funext j e
+        have q : j = 1 := by revert e; revert j; unfold panelGraph gEdge; decide
+        subst q; rfl
+    have h3 : M.f 3 (fun l _ => mix u v w l) (fun j _ => tup a b c d j) = D b c u w () := by
+      show _ = M.f 3 _ _
+      congr 1
+      · funext l r
+        have n2 : cv l = false := decide_eq_false fun f => absurd (f 3 r) (by decide)
+        simp [mix,n2]
+      · funext j e
+        by_cases q : j = 1
+        · subst q; rfl
+        · have q' : j = 2 := by revert q; revert e; revert j; unfold panelGraph gEdge; decide
+          subst q'; rfl
+    rw [four,h0,h1,h2,h3]
+    show (A u v (),B (A u v ()) w (),C (B (A u v ()) w ()) v w (),
+      D (B (A u v ()) w ()) (C (B (A u v ()) w ()) v w ()) u w ()) = (a,b,c,d) ↔
+      A u v () = a ∧ B a w () = b ∧ C b v w () = c ∧ D b c u w () = d
+    simp only [Prod.mk.injEq]
+    constructor
+    · rintro ⟨e0,e1,e2,e3⟩
+      rw [e0] at e1 e2 e3; rw [e1] at e2 e3; rw [e2] at e3
+      exact ⟨e0,e1,e2,e3⟩
+    · rintro ⟨e0,e1,e2,e3⟩
+      rw [e0,e1,e2]; exact ⟨rfl,rfl,rfl,e3⟩
+  have lhs : N.law (a,b,c,d) = J.sum fun w => J.sum fun u => J.sum fun v =>
+      ind (N.out w () u () () v () = (a,b,c,d)) := by
+    show (J.sum fun w => ThreeNode.unit.sum fun _ => J.sum fun u => ThreeNode.unit.sum fun _ =>
+      ThreeNode.unit.sum fun _ => J.sum fun v => ThreeNode.unit.sum fun _ =>
+        if N.out w () u () () v () = (a,b,c,d) then (1:K) else 0) = _
+    simp only [unit_sum,ite_ind]
+  rw [lhs]
+  show _ = p (tup a b c d)
+  rw [← hM (tup a b c d)]
+  simp only [key]
+  let F : ((l : Fin M.m) → M.Z l) → K := fun z =>
+    ind (∀ i, M.f i (fun l _ => z l) (fun j _ => tup a b c d j) = tup a b c d i)
+  show (J.sum fun w => J.sum fun u => J.sum fun v => F (mix u v w)) = expect _ _ _ F
+  rw [← joint_expect,sum_comm]
+  have inner : ∀ u, (J.sum fun w => J.sum fun v => F (mix u v w)) =
+      J.sum fun z => F fun l => if cu l then u l else z l := by
+    intro u
+    rw [sum_comm]
+    exact two_copies _ _ _ cv fun z => F fun l => if cu l then u l else z l
+  simp only [inner]
+  exact two_copies _ _ _ cu F
+
+theorem tuple_iff {α β γ δ : Type} (a a' : α) (b b' : β) (c c' : γ) (d d' : δ) :
+    (a',b',c',d') = (a,b,c,d) ↔ a' = a ∧ b' = b ∧ c' = c ∧ d' = d := by
+  simp only [Prod.mk.injEq]
+
+omit [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem sum_rotate {X Y Z : Type} (s : Source K X) (t : Source K Y) (r : Source K Z)
+    (f : X → Y → Z → K) : (s.sum fun x => t.sum fun y => r.sum fun z => f x y z) =
+      r.sum fun z => s.sum fun x => t.sum fun y => f x y z := by
+  have e : (fun x => t.sum fun y => r.sum fun z => f x y z) =
+      fun x => r.sum fun z => t.sum fun y => f x y z := funext fun _ => sum_comm _ _ _
+  rw [e,sum_comm]
+
+-- Every law of the spokes model is a law of the marginalized DAG.
+theorem from_spokes {α β γ δ : Type} [DecidableEq α] [DecidableEq β] [DecidableEq γ]
+    [DecidableEq δ] {q : α × β × γ × δ → K} (h : spokes α β γ δ q) :
+    Realizes K spokesGraph (vis α β γ δ) fun x => q (x 0,x 1,x 2,x 3) := by
+  obtain ⟨m,hm⟩ := h
+  let Z : Fin 3 → Type := fun
+    | 0 => m.P × m.EA × m.EB
+    | 1 => m.Q × m.EC
+    | 2 => m.R × m.ED
+  let src : (l : Fin 3) → Source K (Z l) := fun
+    | 0 => prod m.p (prod m.ea m.eb)
+    | 1 => prod m.q m.ec
+    | 2 => prod m.r m.ed
+  let reads : Fin 3 → Fin 4 → Prop := fun l i => i = 0 ∨ i.val = l.val + 1
+  let f : (i : Fin 4) → ((l : Fin 3) → reads l i → Z l) →
+      ((j : Fin 4) → spokesGraph.edge j i → vis α β γ δ j) → vis α β γ δ i := fun
+    | 0 => fun z _ => m.A (z 0 (.inl rfl)).1 (z 1 (.inl rfl)).1 (z 2 (.inl rfl)).1
+        (z 0 (.inl rfl)).2.1
+    | 1 => fun z _ => m.B (z 0 (.inr rfl)).1 (z 0 (.inr rfl)).2.2
+    | 2 => fun z _ => m.C (z 1 (.inr rfl)).1 (z 1 (.inr rfl)).2
+    | 3 => fun z _ => m.D (z 2 (.inr rfl)).1 (z 2 (.inr rfl)).2
+  have faces : ∀ l, spokesGraph.face (reads l) := by
+    intro l
+    refine ⟨⟨0,.inl rfl⟩,?_⟩
+    show (∀ i : Fin 4, (i = 0 ∨ i.val = l.val + 1) → (i = 0 ∨ i = 1)) ∨
+      (∀ i : Fin 4, (i = 0 ∨ i.val = l.val + 1) → (i = 0 ∨ i = 2)) ∨
+      (∀ i : Fin 4, (i = 0 ∨ i.val = l.val + 1) → (i = 0 ∨ i = 3))
+    revert l; decide
+  refine ⟨⟨3,Z,src,reads,faces,f⟩,fun x => ?_⟩
+  show _ = q (x 0,x 1,x 2,x 3)
+  rw [← hm]
+  have lhs : Mechanism.law ⟨3,Z,src,reads,faces,f⟩ x =
+      m.p.sum fun p => m.ea.sum fun i => m.eb.sum fun j => m.q.sum fun q => m.ec.sum fun k =>
+        m.r.sum fun r => m.ed.sum fun l =>
+          ind ((m.A p q r i,m.B p j,m.C q k,m.D r l) = (x 0,x 1,x 2,x 3)) := by
+    show ((prod m.p (prod m.ea m.eb)).sum fun z0 => (prod m.q m.ec).sum fun z1 =>
+      (prod m.r m.ed).sum fun z2 => ind (∀ i, _)) = _
+    simp only [sum_prod]
+    refine congrArg _ (funext fun p => congrArg _ (funext fun i => congrArg _ (funext fun j =>
+      congrArg _ (funext fun q => congrArg _ (funext fun k => congrArg _ (funext fun r =>
+        congrArg _ (funext fun l => ?_)))))))
+    refine congrArg ind (propext ?_)
+    rw [four]
+    exact (tuple_iff (x 0 : α) _ (x 1 : β) _ (x 2 : γ) _ (x 3 : δ) _).symm
+  rw [lhs]
+  simp only [Spokes.law,ite_ind]
+  refine congrArg _ (funext fun p => ?_)
+  rw [sum_rotate m.q m.r m.ea]
+  refine congrArg _ (funext fun i => ?_)
+  rw [sum_rotate m.q m.r m.eb]
+  refine congrArg _ (funext fun j => congrArg _ (funext fun q => ?_))
+  exact sum_comm _ _ _
+
+-- Claim C22 for marginalized DAGs: panel (g) does not observationally dominate the
+-- spokes graph. So this pair is no counterexample to Conjecture 2.
+theorem panelGraph_not_dominates : ¬ Dominates K panelGraph spokesGraph := by
+  intro h
+  have e : ∀ i, Interpretations.Enum (vis Label Bool (Fin 5) (Fin 5) i) :=
+    four.mpr ⟨enum_label,Interpretations.enum_bool,enum_five,enum_five⟩
+  exact swap_excluded (to_panelG (h _ e _ (from_spokes swap_realized)))
+
+end Figure32a.Conjecture2
