@@ -11717,3 +11717,714 @@ theorem panelGraph_not_dominates : ¬ Dominates K panelGraph spokesGraph := by
   exact swap_excluded (to_panelG (h _ e _ (from_spokes swap_realized)))
 
 end Figure32a.Conjecture2
+
+-- Claim C24: a necessary condition for the laws of the marginalized DAG X4 with arrows
+-- c→a, d→a, c→b, d→b, c→d and latents {b,c}, {b,d}, {a,c,d}, and four graphs that X4
+-- therefore does not dominate. Nodes 0, 1, 2, 3 are a, b, c, d.
+namespace Figure32a.Matching
+open Lean.Grind Both Paper Refute SwapLaw Conjecture2
+
+variable {K : Type} [Field K] [LE K] [LT K] [Std.IsLinearOrder K]
+  [Std.LawfulOrderLT K] [OrderedRing K]
+
+-- A marginalized DAG on four nodes from its arrows and its latent groups.
+def graph (E : List (Fin 4 × Fin 4)) (F : List (List (Fin 4))) (rank : Fin 4 → Nat)
+    (h : ∀ i j, (i,j) ∈ E → rank i < rank j) : MDAG 4 where
+  edge i j := (i,j) ∈ E
+  acyclic := ⟨rank,h⟩
+  face S := (∃ i, S i) ∧ ((∃ i, ∀ j, S j → j = i) ∨ ∃ T ∈ F, ∀ j, S j → j ∈ T)
+  single i := ⟨⟨i,rfl⟩,.inl ⟨i,fun _ h => h⟩⟩
+  nonempty _ h := h.1
+  down _ _ h t ne := ⟨ne,h.2.imp (fun ⟨i,q⟩ => ⟨i,fun j s => q j (t j s)⟩)
+    fun ⟨T,m,q⟩ => ⟨T,m,fun j s => q j (t j s)⟩⟩
+
+def x4 : MDAG 4 := graph [(2,0),(3,0),(2,1),(3,1),(2,3)] [[1,2],[1,3],[0,2,3]]
+  (fun | 0 => 2 | 1 => 2 | 2 => 0 | 3 => 1) (by decide)
+
+section core
+variable {P Q R : Type} (sp : Source K P) (sq : Source K Q) (sr : Source K R)
+
+theorem chance (s : Source K P) (A : P → Prop) :
+    0 ≤ s.sum (fun z => (ind (A z) : K)) ∧ s.sum (fun z => (ind (A z) : K)) ≤ 1 := by
+  refine ⟨sum_ind_nonneg _ _ fun _ => ind_nonneg _,?_⟩
+  have := sum_le s (fun z => (ind (A z) : K)) (fun _ => 1) fun z _ => ind_le_one _
+  rw [sum_const] at this; exact this
+
+theorem disjoint (s : Source K P) (A B : P → Prop) (h : ∀ z, Live s z → ¬ (A z ∧ B z)) :
+    s.sum (fun z => (ind (A z) : K)) + s.sum (fun z => ind (B z)) ≤ 1 := by
+  rw [← sum_add,← sum_one s]
+  refine sum_le _ _ _ fun z hz => ?_
+  by_cases a : A z
+  · rw [ind_true a,ind_false fun b => h z hz ⟨a,b⟩]; grind
+  · rw [ind_false a]
+    have : (ind (B z) : K) ≤ 1 := ind_le_one _
+    grind
+
+omit [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem sum_times (f g : R → K) :
+    sr.sum f * sr.sum g = sr.sum fun x => sr.sum fun y => f x * g y := by
+  simp only [sum_mul,sum_mul_right]
+
+-- Two rows on different sides of the matching meet in p or in q, but not in both.
+theorem cell (x y a b : K) (x0 : 0 ≤ x) (x1 : x ≤ 1) (y0 : 0 ≤ y) (y1 : y ≤ 1)
+    (a1 : a ≤ 1) (b1 : b ≤ 1) (h : x + y ≤ 1 ∨ a + b ≤ 1) :
+    x * a * y + x * (y * b) ≤ x * y + (1 - x) * (1 - y) := by
+  have xy := OrderedRing.mul_nonneg x0 y0
+  have uv := OrderedRing.mul_nonneg (by grind : 0 ≤ 1 - x) (by grind : 0 ≤ 1 - y)
+  have e1 : x * a * y + x * (y * b) = x * y * (a + b) := by grind
+  have e2 : (1 - x) * (1 - y) = 1 - x - y + x * y := by grind
+  rw [e1]
+  rw [e2] at uv ⊢
+  rcases h with h | h
+  · have := OrderedRing.mul_le_mul_of_nonneg_left (by grind : a + b ≤ 2) xy
+    generalize x * y * (a + b) = t at *
+    generalize x * y = m at *
+    grind
+  · have := OrderedRing.mul_le_mul_of_nonneg_left h xy
+    generalize x * y * (a + b) = t at *
+    generalize x * y = m at *
+    grind
+
+-- The matching inequality for three independent sources. S is the event c = g, T the
+-- event d = t given c = g, and α, β say on which side of the matching a and b are.
+theorem core (S : P → R → Prop) (T : Q → R → Prop) (α : R → Prop) (β : P → Q → Prop)
+    (h : ∀ p q r, Live sp p → Live sq q → Live sr r → S p r → T q r → (α r ↔ β p q))
+    (s E0 E1 : K)
+    (hs : s = sr.sum fun r => sp.sum fun p => ind (S p r))
+    (h0 : E0 = sr.sum fun r => ind (α r) *
+      ((sp.sum fun p => ind (S p r)) * sq.sum fun q => ind (T q r)))
+    (h1 : E1 = sr.sum fun r => ind (¬ α r) *
+      ((sp.sum fun p => ind (S p r)) * sq.sum fun q => ind (T q r))) :
+    ∃ m, E0 ≤ m ∧ E1 ≤ s - m ∧
+      E0 * (s - m) + E1 * m ≤ (1 - s) * (1 - s) / 4 + m * (s - m) := by
+  let σ : R → K := fun r => sp.sum fun p => ind (S p r)
+  let τ : R → K := fun r => sq.sum fun q => ind (T q r)
+  let f : R → K := fun r => ind (α r)
+  let g : R → K := fun r => ind (¬ α r)
+  have hσ : ∀ r, 0 ≤ σ r ∧ σ r ≤ 1 := fun r => chance sp _
+  have hτ : ∀ r, 0 ≤ τ r ∧ τ r ≤ 1 := fun r => chance sq _
+  have fg : ∀ r, f r + g r = 1 := by
+    intro r
+    by_cases a : α r
+    · show ind _ + ind _ = _
+      rw [ind_true a,ind_false fun n => n a]; grind
+    · show ind _ + ind _ = _
+      rw [ind_false a,ind_true a]; grind
+  have less : ∀ w : R → K, (∀ r, 0 ≤ w r) →
+      sr.sum (fun r => w r * (σ r * τ r)) ≤ sr.sum fun r => w r * σ r := by
+    intro w hw
+    refine sum_le _ _ _ fun r _ => OrderedRing.mul_le_mul_of_nonneg_left ?_ (hw r)
+    have := OrderedRing.mul_le_mul_of_nonneg_left (hτ r).2 (hσ r).1
+    grind
+  have split : sr.sum (fun r => f r * σ r) + sr.sum (fun r => g r * σ r) = s := by
+    rw [hs,← sum_add]
+    refine sum_congr _ _ _ fun r _ => ?_
+    show _ = σ r
+    have := fg r
+    have e : f r * σ r + g r * σ r = (f r + g r) * σ r := by grind
+    rw [e,this]; grind
+  have rest : sr.sum (fun r => f r * (1 - σ r)) + sr.sum (fun r => g r * (1 - σ r)) = 1 - s := by
+    have t : sr.sum (fun r => f r * (1 - σ r) + g r * (1 - σ r)) + s = 1 := by
+      rw [hs,← sum_add]
+      refine (sum_congr _ _ (fun _ => 1) fun r _ => ?_).trans (sum_one sr)
+      show _ + σ r = 1
+      have := fg r
+      have e : f r * (1 - σ r) + g r * (1 - σ r) = (f r + g r) * (1 - σ r) := by grind
+      rw [e,this]; grind
+    rw [← sum_add]; grind
+  have main : sr.sum (fun r => f r * (σ r * τ r)) * sr.sum (fun r => g r * σ r) +
+      sr.sum (fun r => f r * σ r) * sr.sum (fun r => g r * (σ r * τ r)) ≤
+      sr.sum (fun r => f r * σ r) * sr.sum (fun r => g r * σ r) +
+      sr.sum (fun r => f r * (1 - σ r)) * sr.sum (fun r => g r * (1 - σ r)) := by
+    simp only [sum_times,← sum_add]
+    refine sum_le _ _ _ fun r hr => sum_le _ _ _ fun r' hr' => ?_
+    by_cases a : α r
+    · by_cases a' : α r'
+      · have z : g r' = 0 := ind_false fun n => n a'
+        rw [z]; grind
+      · have u : f r = 1 := ind_true a
+        have u' : g r' = 1 := ind_true a'
+        have k : σ r + σ r' ≤ 1 ∨ τ r + τ r' ≤ 1 := by
+          by_cases e : ∃ p, Live sp p ∧ S p r ∧ S p r'
+          · obtain ⟨p,hp,s1,s2⟩ := e
+            refine .inr (disjoint sq _ _ fun q hq ⟨t1,t2⟩ => a' ?_)
+            exact (h p q r' hp hq hr' s2 t2).mpr ((h p q r hp hq hr s1 t1).mp a)
+          · exact .inl (disjoint sp _ _ fun p hp ⟨s1,s2⟩ => e ⟨p,hp,s1,s2⟩)
+        have := cell _ _ _ _ (hσ r).1 (hσ r).2 (hσ r').1 (hσ r').2 (hτ r).2 (hτ r').2 k
+        rw [u,u']; grind
+    · have z : f r = 0 := ind_false a
+      rw [z]; grind
+  have e0 : E0 = sr.sum fun r => f r * (σ r * τ r) := h0
+  have e1 : E1 = sr.sum fun r => g r * (σ r * τ r) := h1
+  have l0 := less f fun r => ind_nonneg _
+  have l1 := less g fun r => ind_nonneg _
+  rw [← e0] at main l0
+  rw [← e1] at main l1
+  refine ⟨sr.sum fun r => f r * σ r,l0,by grind,?_⟩
+  have m1 : sr.sum (fun r => g r * σ r) = s - sr.sum fun r => f r * σ r := by grind
+  have v1 : sr.sum (fun r => g r * (1 - σ r)) =
+      1 - s - sr.sum fun r => f r * (1 - σ r) := by grind
+  rw [m1,v1] at main
+  generalize (sr.sum fun r => f r * σ r) = m at *
+  generalize (sr.sum fun r => f r * (1 - σ r)) = u at *
+  have sq : 0 ≤ (2 * u - (1 - s)) * (2 * u - (1 - s)) := by
+    by_cases t : 0 ≤ 2 * u - (1 - s)
+    · exact OrderedRing.mul_nonneg t t
+    · have := OrderedRing.mul_nonneg (by grind : 0 ≤ -(2 * u - (1 - s)))
+        (by grind : 0 ≤ -(2 * u - (1 - s)))
+      grind
+  have e : u * (1 - s - u) =
+      (1 - s) * (1 - s) / 4 - (2 * u - (1 - s)) * (2 * u - (1 - s)) / 4 := by grind
+  rw [e] at main
+  generalize (2 * u - (1 - s)) * (2 * u - (1 - s)) = x at *
+  generalize (1 - s) * (1 - s) = y at *
+  have c : m * E1 = E1 * m := by grind
+  rw [c] at main
+  generalize E0 * (s - m) = z1 at *
+  generalize E1 * m = z2 at *
+  generalize m * (s - m) = z3 at *
+  grind
+
+end core
+
+section reduction
+variable {X : Fin 4 → Type}
+
+theorem x4_ab : ∀ i j : Fin 4, i = 0 ∨ i = 1 → x4.edge j i → j ≠ 2 → j = 3 := by
+  show ∀ i j : Fin 4, i = 0 ∨ i = 1 →
+    (j,i) ∈ [((2:Fin 4),(0:Fin 4)),(3,0),(2,1),(3,1),(2,3)] → j ≠ 2 → j = 3
+  decide
+
+theorem x4_c : ∀ j : Fin 4, ¬ x4.edge j 2 := by
+  show ∀ j : Fin 4, ¬ (j,2) ∈ [((2:Fin 4),(0:Fin 4)),(3,0),(2,1),(3,1),(2,3)]
+  decide
+
+theorem x4_d : ∀ j : Fin 4, x4.edge j 3 → j = 2 := by
+  show ∀ j : Fin 4, (j,3) ∈ [((2:Fin 4),(0:Fin 4)),(3,0),(2,1),(3,1),(2,3)] → j = 2
+  decide
+
+-- Every law of X4 comes from three independent sources read by {b,c}, {b,d}, {a,c,d}.
+theorem to_x4 {p : ((i : Fin 4) → X i) → K} (h : Realizes K x4 X p) :
+    ∃ (Z : Type) (J : Source K Z) (A : X 2 → X 3 → Z → X 0) (B : X 2 → X 3 → Z → Z → X 1)
+      (C : Z → Z → X 2) (D : X 2 → Z → Z → X 3), ∀ x, p x =
+        J.sum fun u => J.sum fun v => J.sum fun w => ind (A (x 2) (x 3) w = x 0 ∧
+          B (x 2) (x 3) u v = x 1 ∧ C u w = x 2 ∧ D (x 2) v w = x 3) := by
+  classical
+  obtain ⟨M,hM⟩ := h
+  let cu : Fin M.m → Bool := fun l => decide (∀ i, M.reads l i → i = 1 ∨ i = 2)
+  let cv : Fin M.m → Bool := fun l => decide (∀ i, M.reads l i → i = 1 ∨ i = 3)
+  let mix : ((l : Fin M.m) → M.Z l) → ((l : Fin M.m) → M.Z l) → ((l : Fin M.m) → M.Z l) →
+    (l : Fin M.m) → M.Z l := fun u v w l => if cu l then u l else if cv l then v l else w l
+  have face : ∀ l, cu l = false → cv l = false → ¬ M.reads l 1 := by
+    intro l h1 h2 r1
+    have k1 : ¬ ∀ i, M.reads l i → i = 1 ∨ i = 2 := of_decide_eq_false h1
+    have k2 : ¬ ∀ i, M.reads l i → i = 1 ∨ i = 3 := of_decide_eq_false h2
+    rcases (M.is_face l).2 with ⟨i,f⟩ | ⟨T,m,f⟩
+    · exact k1 fun j r => .inl ((f j r).trans (f 1 r1).symm)
+    · have m' : T = [1,2] ∨ T = [1,3] ∨ T = [0,2,3] := by simpa using m
+      rcases m' with rfl | rfl | rfl
+      · exact k1 fun j r => by simpa using f j r
+      · exact k2 fun j r => by simpa using f j r
+      · exact absurd (f 1 r1) (by decide)
+  let J := joint M.m M.Z M.source
+  let A : X 2 → X 3 → ((l : Fin M.m) → M.Z l) → X 0 := fun c d w =>
+    M.f 0 (fun l _ => w l) fun j e => if h : j = 2 then h ▸ c else
+      x4_ab _ j (.inl rfl) e h ▸ d
+  let B : X 2 → X 3 → ((l : Fin M.m) → M.Z l) → ((l : Fin M.m) → M.Z l) → X 1 := fun c d u v =>
+    M.f 1 (fun l _ => mix u v u l) fun j e => if h : j = 2 then h ▸ c else
+      x4_ab _ j (.inr rfl) e h ▸ d
+  let C : ((l : Fin M.m) → M.Z l) → ((l : Fin M.m) → M.Z l) → X 2 := fun u w =>
+    M.f 2 (fun l _ => mix u w w l) fun j e =>
+      absurd e (x4_c j)
+  let D : X 2 → ((l : Fin M.m) → M.Z l) → ((l : Fin M.m) → M.Z l) → X 3 := fun c v w =>
+    M.f 3 (fun l _ => mix w v w l) fun j e =>
+      x4_d j e ▸ c
+  refine ⟨_,J,A,B,C,D,fun x => ?_⟩
+  have key : ∀ u v w, (∀ i, M.f i (fun l _ => mix u v w l) (fun j _ => x j) = x i) ↔
+      (A (x 2) (x 3) w = x 0 ∧ B (x 2) (x 3) u v = x 1 ∧ C u w = x 2 ∧ D (x 2) v w = x 3) := by
+    intro u v w
+    have pick : ∀ {i : Fin 4} (hi : i = 0 ∨ i = 1),
+        ∀ (j : Fin 4) (e : x4.edge j i), x j = if h : j = 2 then h ▸ x 2 else
+          x4_ab i j hi e h ▸ x 3 := by
+      intro i hi j e
+      by_cases q : j = 2
+      · subst q; rfl
+      · have q' : j = 3 := x4_ab i j hi e q
+        subst q'; rfl
+    have h0 : M.f 0 (fun l _ => mix u v w l) (fun j _ => x j) = A (x 2) (x 3) w := by
+      show _ = M.f 0 _ _
+      congr 1
+      · funext l r
+        have n1 : cu l = false := decide_eq_false fun f => absurd (f 0 r) (by decide)
+        have n2 : cv l = false := decide_eq_false fun f => absurd (f 0 r) (by decide)
+        simp [mix,n1,n2]
+      · funext j e
+        exact pick (.inl rfl) j e
+    have h1 : M.f 1 (fun l _ => mix u v w l) (fun j _ => x j) = B (x 2) (x 3) u v := by
+      show _ = M.f 1 _ _
+      congr 1
+      · funext l r
+        simp only [mix]
+        cases h1 : cu l <;> cases h2 : cv l <;> simp
+        exact absurd r (face l h1 h2)
+      · funext j e
+        exact pick (.inr rfl) j e
+    have h2 : M.f 2 (fun l _ => mix u v w l) (fun j _ => x j) = C u w := by
+      show _ = M.f 2 _ _
+      congr 1
+      · funext l r
+        have n2 : cv l = false := decide_eq_false fun f => absurd (f 2 r) (by decide)
+        simp [mix,n2]
+      · funext j e
+        exact absurd e (x4_c j)
+    have h3 : M.f 3 (fun l _ => mix u v w l) (fun j _ => x j) = D (x 2) v w := by
+      show _ = M.f 3 _ _
+      congr 1
+      · funext l r
+        have n1 : cu l = false := decide_eq_false fun f => absurd (f 3 r) (by decide)
+        simp [mix,n1]
+      · funext j e
+        have q : j = 2 := x4_d j e
+        subst q; rfl
+    rw [four,h0,h1,h2,h3]
+  simp only [← key]
+  let F : ((l : Fin M.m) → M.Z l) → K := fun z => ind (∀ i, M.f i (fun l _ => z l)
+    (fun j _ => x j) = x i)
+  rw [← hM x]
+  show expect _ _ _ F = J.sum fun u => J.sum fun v => J.sum fun w => F (mix u v w)
+  have inner : ∀ u, (J.sum fun v => J.sum fun w => F (mix u v w)) =
+      J.sum fun z => F fun l => if cu l then u l else z l :=
+    fun u => two_copies _ _ _ cv fun z => F fun l => if cu l then u l else z l
+  simp only [inner]
+  exact ((two_copies _ _ _ cu F).trans (joint_expect _ _ _ F)).symm
+
+end reduction
+
+section masses
+variable {X : Fin 4 → Type}
+
+abbrev Point (X : Fin 4 → Type) := X 0 × X 1 × X 2 × X 3
+
+def pt (x : Point X) : (i : Fin 4) → X i
+  | 0 => x.1
+  | 1 => x.2.1
+  | 2 => x.2.2.1
+  | 3 => x.2.2.2
+
+-- The probability of an event, summed over a list of all points.
+noncomputable def mass (xs : List (Point X)) (p : ((i : Fin 4) → X i) → K)
+    (E : Point X → Prop) : K := lsum xs fun x => ind (E x) * p (pt x)
+
+omit [LE K] [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem no_pick {Y : Type} (xs : List Y) (y : Y) (f : Y → K) (h : y ∉ xs) :
+    lsum xs (fun x => ind (y = x) * f x) = 0 := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    have t := ih fun m => h (List.mem_cons_of_mem _ m)
+    have z : (ind (y = x) : K) = 0 := ind_false fun e => h (e ▸ List.mem_cons_self)
+    simp only [lsum,weighted] at t ⊢
+    rw [t,z]; grind
+
+omit [LE K] [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem pick {Y : Type} (xs : List Y) (nd : xs.Nodup) (y : Y) (f : Y → K) (h : y ∈ xs) :
+    lsum xs (fun x => ind (y = x) * f x) = f y := by
+  induction xs with
+  | nil => exact absurd h (by simp)
+  | cons x xs ih =>
+    have nx := List.nodup_cons.mp nd
+    by_cases e : y = x
+    · subst e
+      have t := no_pick (K := K) xs y f nx.1
+      simp only [lsum,weighted] at t ⊢
+      rw [t,ind_true trivial]; grind
+    · have t := ih nx.2 ((List.mem_cons.mp h).resolve_left e)
+      simp only [lsum,weighted] at t ⊢
+      rw [t,ind_false e]; grind
+
+-- The matching inequality for every law of X4, at every finite alphabet.
+theorem matching_inequality {p : ((i : Fin 4) → X i) → K} (h : Realizes K x4 X p)
+    (xs : List (Point X)) (nd : xs.Nodup) (all : ∀ x, x ∈ xs) (g : X 2) (t : X 3)
+    (α : X 0 → Prop) (β : X 1 → Prop)
+    (match' : ∀ a b, 0 < p (pt (a,b,g,t)) → (α a ↔ β b)) :
+    ∃ m, mass xs p (fun x => x.2.2 = (g,t) ∧ α x.1) ≤ m ∧
+      mass xs p (fun x => x.2.2 = (g,t) ∧ ¬ α x.1) ≤ mass xs p (fun x => x.2.2.1 = g) - m ∧
+      mass xs p (fun x => x.2.2 = (g,t) ∧ α x.1) * (mass xs p (fun x => x.2.2.1 = g) - m) +
+        mass xs p (fun x => x.2.2 = (g,t) ∧ ¬ α x.1) * m ≤
+      (1 - mass xs p fun x => x.2.2.1 = g) * (1 - mass xs p fun x => x.2.2.1 = g) / 4 +
+        m * (mass xs p (fun x => x.2.2.1 = g) - m) := by
+  obtain ⟨Z,J,A,B,C,D,hp⟩ := to_x4 h
+  let out : Z → Z → Z → Point X := fun u v w =>
+    (A (C u w) (D (C u w) v w) w,B (C u w) (D (C u w) v w) u v,C u w,D (C u w) v w)
+  have hp' : ∀ x, p (pt x) = J.sum fun u => J.sum fun v => J.sum fun w =>
+      ind (out u v w = x) := by
+    rintro ⟨a,b,c,d⟩
+    rw [hp]
+    refine congrArg _ (funext fun u => congrArg _ (funext fun v => congrArg _ (funext fun w =>
+      congrArg ind (propext ?_))))
+    show (A c d w = a ∧ B c d u v = b ∧ C u w = c ∧ D c v w = d) ↔ _
+    simp only [out,Prod.mk.injEq]
+    constructor
+    · rintro ⟨e0,e1,e2,e3⟩
+      rw [e2,e3]; exact ⟨e0,e1,rfl,rfl⟩
+    · rintro ⟨e0,e1,e2,e3⟩
+      rw [e2] at e0 e1 e3; rw [e3] at e0 e1
+      exact ⟨e0,e1,e2,e3⟩
+  have mass_eq : ∀ E : Point X → Prop, mass xs p E =
+      J.sum fun w => J.sum fun u => J.sum fun v => ind (E (out u v w)) := by
+    intro E
+    rw [← sum_rotate]
+    have e : mass xs p E = lsum xs fun x => J.sum fun u => J.sum fun v => J.sum fun w =>
+        ind (out u v w = x) * ind (E x) := by
+      unfold mass
+      refine congrArg _ (funext fun x => ?_)
+      rw [hp']
+      simp only [sum_mul_right]
+      grind
+    rw [e,lsum_swap]
+    refine congrArg _ (funext fun u => ?_)
+    rw [lsum_swap]
+    refine congrArg _ (funext fun v => ?_)
+    rw [lsum_swap]
+    exact congrArg _ (funext fun w => pick xs nd _ _ (all _))
+  have live : ∀ u v w, Live J u → Live J v → Live J w → 0 < p (pt (out u v w)) := by
+    intro u v w hu hv hw
+    rw [hp']
+    have nn : ∀ P : Prop, (0:K) ≤ ind P := ind_nonneg
+    refine (sum_live_iff J _ fun _ => sum_ind_nonneg _ _ fun _ =>
+      sum_ind_nonneg _ _ fun _ => nn _).mpr ⟨u,hu,?_⟩
+    refine (sum_live_iff J _ fun _ => sum_ind_nonneg _ _ fun _ => nn _).mpr ⟨v,hv,?_⟩
+    exact (sum_live_iff J _ fun _ => nn _).mpr ⟨w,hw,ind_pos.mpr rfl⟩
+  have part : ∀ γ : X 0 → Prop, mass xs p (fun x => x.2.2 = (g,t) ∧ γ x.1) =
+      J.sum fun w => ind (γ (A g t w)) *
+        ((J.sum fun u => ind (C u w = g)) * J.sum fun v => ind (D g v w = t)) := by
+    intro γ
+    rw [mass_eq]
+    refine congrArg _ (funext fun w => ?_)
+    have e : ∀ (k : K) (f h : Z → K), k * (J.sum f * J.sum h) =
+        J.sum fun u => J.sum fun v => k * (f u * h v) := by
+      intro k f h
+      simp only [sum_mul,sum_mul_right]
+    rw [e]
+    refine congrArg _ (funext fun u => congrArg _ (funext fun v => ?_))
+    show ind ((C u w,D (C u w) v w) = (g,t) ∧ γ (A (C u w) (D (C u w) v w) w)) = _
+    by_cases c : C u w = g
+    · rw [c]
+      by_cases d : D g v w = t
+      · rw [d,ind_true rfl,ind_true (P := t = t) rfl]
+        by_cases k : γ (A g t w)
+        · rw [ind_true k,ind_true ⟨rfl,k⟩]; grind
+        · rw [ind_false k,ind_false fun z => k z.2]; grind
+      · rw [ind_false d,ind_false fun z => d (congrArg Prod.snd z.1)]; grind
+    · rw [ind_false c,ind_false fun z => c (congrArg Prod.fst z.1)]; grind
+  refine core J J J (fun u w => C u w = g) (fun v w => D g v w = t) (fun w => α (A g t w))
+    (fun u v => β (B g t u v)) ?_ _ _ _ ?_ (part α) (part fun a => ¬ α a)
+  · intro u v w hu hv hw c d
+    have l := live u v w hu hv hw
+    have c' : C u w = g := c
+    have d' : D g v w = t := d
+    have o : out u v w = (A g t w,B g t u v,g,t) := by simp only [out,c',d']
+    rw [o] at l
+    exact match' _ _ l
+  · rw [mass_eq]
+    refine congrArg _ (funext fun w => congrArg _ (funext fun u => ?_))
+    exact sum_const J (ind (C u w = g))
+
+end masses
+
+section laws
+
+abbrev Four : Fin 4 → Type := fun _ => Fin 4
+abbrev Event4 := Fin 4 × Fin 4 × Fin 4 × Fin 4
+
+def grid : List Event4 :=
+  let v : List (Fin 4) := [0,1,2,3]
+  v.flatMap fun a => v.flatMap fun b => v.flatMap fun c => v.map fun d => (a,b,c,d)
+
+-- The law that gives weight k to each listed event abcd.
+noncomputable def flat (L : List Event4) (k : K) (x : (i : Fin 4) → Four i) : K :=
+  ind ((x 0,x 1,x 2,x 3) ∈ L) * k
+
+def times : Nat → K → K
+  | 0, _ => 0
+  | n + 1, k => k + times n k
+
+omit [LE K] [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem mass_flat (L : List Event4) (k : K) (E : Event4 → Prop) [DecidablePred E]
+    (xs : List Event4) : mass (X := Four) xs (flat L k) E =
+      times (xs.countP fun x => decide (E x) && decide (x ∈ L)) k := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    have e : (flat L k (pt (X := Four) x) : K) = ind (x ∈ L) * k := rfl
+    simp only [mass,lsum,weighted] at ih ⊢
+    rw [ih,e,List.countP_cons]
+    by_cases a : E x
+    · by_cases b : x ∈ L
+      · simp [a,b,ind_true,times]; grind
+      · simp [a,b,ind_false]; grind
+    · simp [a,ind_false]; grind
+
+-- A uniform law breaks the inequality once a quadratic in m has no real root.
+theorem flat_excluded (L : List Event4) (k : K) (g t : Fin 4) (α β : Fin 4 → Bool)
+    (h : ∀ a b, (a,b,g,t) ∈ L → α a = β b) (s E0 E1 : K)
+    (hs : times (grid.countP fun x => decide (x.2.2.1 = g) && decide (x ∈ L)) k = s)
+    (h0 : times (grid.countP fun x => decide (x.2.2 = (g,t) ∧ α x.1 = true) &&
+      decide (x ∈ L)) k = E0)
+    (h1 : times (grid.countP fun x => decide (x.2.2 = (g,t) ∧ ¬ α x.1 = true) &&
+      decide (x ∈ L)) k = E1)
+    (bad : (s + E0 - E1) * (s + E0 - E1) < 4 * (E0 * s) - (1 - s) * (1 - s)) :
+    ¬ Realizes K x4 Four (flat L k) := by
+  intro r
+  have nd : grid.Nodup := by decide +kernel
+  have all : ∀ x : Event4, x ∈ grid := by
+    rintro ⟨a,b,c,d⟩; revert a b c d; decide +kernel
+  obtain ⟨m,-,-,i⟩ := matching_inequality r grid nd all g t (fun a => α a = true)
+    (fun b => β b = true) fun a b p => by
+      by_cases q : (a,b,g,t) ∈ L
+      · rw [h a b q]
+      · have z : (flat L k (pt (X := Four) (a,b,g,t)) : K) = 0 := by
+          show ind ((a,b,g,t) ∈ L) * k = 0
+          rw [ind_false q]; grind
+        rw [z] at p; grind
+  rw [mass_flat,mass_flat,mass_flat,hs,h0,h1] at i
+  have sq : 0 ≤ (2 * m - (s + E0 - E1)) * (2 * m - (s + E0 - E1)) := by
+    by_cases t : 0 ≤ 2 * m - (s + E0 - E1)
+    · exact OrderedRing.mul_nonneg t t
+    · have := OrderedRing.mul_nonneg (by grind : 0 ≤ -(2 * m - (s + E0 - E1)))
+        (by grind : 0 ≤ -(2 * m - (s + E0 - E1)))
+      grind
+  have e : (2 * m - (s + E0 - E1)) * (2 * m - (s + E0 - E1)) =
+      (s + E0 - E1) * (s + E0 - E1) - 4 * (E0 * s) + (1 - s) * (1 - s) +
+      4 * ((E0 * (s - m) + E1 * m) - ((1 - s) * (1 - s) / 4 + m * (s - m))) := by grind
+  rw [e] at sq
+  generalize E0 * (s - m) + E1 * m = z1 at *
+  generalize (1 - s) * (1 - s) / 4 + m * (s - m) = z2 at *
+  generalize (s + E0 - E1) * (s + E0 - E1) = z3 at *
+  generalize 4 * (E0 * s) = z4 at *
+  generalize (1 - s) * (1 - s) = z5 at *
+  grind
+
+def sources (s t : Source K (Fin 3)) : (l : Fin 2) → Source K (Fin 3)
+  | 0 => s
+  | 1 => t
+
+omit [LE K] [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem lsum_append {Y : Type} (xs ys : List Y) (f : Y → K) :
+    lsum (xs ++ ys) f = lsum xs f + lsum ys f := by
+  induction xs with
+  | nil => simp only [List.nil_append,lsum,weighted]; grind
+  | cons x xs ih =>
+    simp only [List.cons_append,lsum,weighted] at ih ⊢
+    rw [ih]; grind
+
+omit [LE K] [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem lsum_mul {Y : Type} (k : K) (xs : List Y) (f : Y → K) :
+    lsum xs (fun x => k * f x) = k * lsum xs f := by
+  induction xs with
+  | nil => simp only [lsum,weighted]; grind
+  | cons x xs ih =>
+    simp only [lsum,weighted] at ih ⊢
+    rw [ih]; grind
+
+omit [LE K] [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem lsum_table {Y Z W : Type} (xs : List Y) (ys : List Z) (g : Y → Z → W) (f : W → K) :
+    lsum (xs.flatMap fun a => ys.map (g a)) f = lsum xs fun a => lsum ys fun b => f (g a b) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.flatMap_cons,lsum_append,ih]
+    simp only [lsum,weighted_map',weighted]; grind
+
+def two (a b : Fin 3) : Fin 2 → Fin 3
+  | 0 => a
+  | 1 => b
+
+omit [LE K] [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem lsum_mem (L : List Event4) (nd : L.Nodup) (x : Event4) :
+    lsum L (fun y => (ind (y = x) : K)) = ind (x ∈ L) := by
+  have c : (fun y => (ind (y = x) : K)) = fun y => ind (x = y) * 1 := by
+    funext y
+    rw [show (y = x) = (x = y) from propext ⟨Eq.symm,Eq.symm⟩]; grind
+  rw [c]
+  by_cases m : x ∈ L
+  · rw [pick L nd x _ m,ind_true m]
+  · rw [no_pick L x _ m,ind_false m]
+
+-- If two uniform latents run a mechanism of the graph onto a list of distinct events,
+-- the flat law on that list is a law of the graph.
+omit [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem flat_realized (E : List (Fin 4 × Fin 4)) (F : List (List (Fin 4)))
+    (rank : Fin 4 → Nat) (hr : ∀ i j, (i,j) ∈ E → rank i < rank j)
+    (grp : Fin 2 → List (Fin 4)) (hg : ∀ l, grp l ∈ F ∧ ∃ i, i ∈ grp l)
+    (s0 s1 : Source K (Fin 3)) (l0 l1 : List (Fin 3)) (k0 k1 : K)
+    (h0 : ∀ f, s0.sum f = k0 * lsum l0 f) (h1 : ∀ f, s1.sum f = k1 * lsum l1 f)
+    (f : (i : Fin 4) → ((l : Fin 2) → i ∈ grp l → Fin 3) →
+      ((j : Fin 4) → (j,i) ∈ E → Fin 4) → Fin 4)
+    (sol : Fin 3 → Fin 3 → Event4)
+    (hf : ∀ a b i, f i (fun l _ => two a b l) (fun j _ => pt (X := Four) (sol a b) j) =
+      pt (X := Four) (sol a b) i)
+    (L : List Event4) (hL : (l0.flatMap fun a => l1.map (sol a)) = L) (nd : L.Nodup) :
+    Realizes K (graph E F rank hr) Four (flat L (k0 * k1)) := by
+  let M : Mechanism K (graph E F rank hr) Four :=
+    ⟨2,fun _ => Fin 3,sources s0 s1,fun l i => i ∈ grp l,
+      fun l => ⟨(hg l).2,.inr ⟨grp l,(hg l).1,fun _ h => h⟩⟩,f⟩
+  refine ⟨M,fun x => ?_⟩
+  have uniq : ∀ a b, (∀ i, f i (fun l _ => two a b l) (fun j _ => x j) = x i) ↔
+      sol a b = (x 0,x 1,x 2,x 3) := by
+    intro a b
+    constructor
+    · intro h
+      have e := solution_unique M (two a b) x (pt (X := Four) (sol a b)) h (hf a b)
+      rw [e]; rfl
+    · intro h
+      have e : pt (X := Four) (sol a b) = x := by
+        rw [h]
+        exact funext (four.mpr ⟨rfl,rfl,rfl,rfl⟩)
+      rw [← e]; exact hf a b
+  have z : ∀ a b : Fin 3, (fun l : Fin 2 => (Fin.cases a (fun m : Fin 1 =>
+      Fin.cases b (fun q : Fin 0 => q.elim0) m) l : Fin 3)) = two a b := by
+    intro a b
+    funext l
+    revert l
+    have e : ∀ l : Fin 2, l = 0 ∨ l = 1 := by decide
+    intro l
+    rcases e l with rfl | rfl <;> rfl
+  let G : (Fin 2 → Fin 3) → K := fun z => ind (∀ i, f i (fun l _ => z l) (fun j _ => x j) = x i)
+  have step : M.law x = s0.sum fun a => s1.sum fun b => ind (sol a b = (x 0,x 1,x 2,x 3)) := by
+    show (s0.sum fun a => s1.sum fun b => G fun l => Fin.cases a (fun m : Fin 1 =>
+      Fin.cases b (fun q : Fin 0 => q.elim0) m) l) = _
+    refine congrArg _ (funext fun a => congrArg _ (funext fun b => ?_))
+    rw [z]
+    exact congrArg ind (propext (uniq a b))
+  rw [step,h0]
+  simp only [h1,lsum_mul]
+  rw [← lsum_table l0 l1 sol fun y => ind (y = (x 0,x 1,x 2,x 3)),hL,lsum_mem L nd]
+  show _ = ind _ * _
+  grind
+
+-- Uniform sources on the first two values, and on all three.
+def coin : Source K (Fin 3) :=
+  ⟨[0,1],fun _ => 1/2,by intro; grind,by simp only [weighted]; grind⟩
+
+def die : Source K (Fin 3) :=
+  ⟨[0,1,2],fun _ => 1/3,by intro; grind,by simp only [weighted]; grind⟩
+
+theorem coin_sum (f : Fin 3 → K) : coin.sum f = 1/2 * lsum [0,1] f := by
+  simp only [Source.sum,coin,lsum,weighted]; grind
+
+theorem die_sum (f : Fin 3 → K) : die.sum f = 1/3 * lsum [0,1,2] f := by
+  simp only [Source.sum,die,lsum,weighted]; grind
+
+-- The four graphs. y1: a→d, b→d with latents {a,c}, {b,c}. The others have latents
+-- {a,d}, {b,d} and arrows d→a, a→c (y2), d→c (y3), d→b, b→c (y4).
+def y1 : MDAG 4 := graph [(0,3),(1,3)] [[0,2],[1,2]] (fun | 3 => 1 | _ => 0) (by decide)
+def y2 : MDAG 4 := graph [(3,0),(0,2)] [[0,3],[1,3]] (fun | 0 => 1 | 2 => 2 | _ => 0) (by decide)
+def y3 : MDAG 4 := graph [(3,2)] [[0,3],[1,3]] (fun | 2 => 1 | _ => 0) (by decide)
+def y4 : MDAG 4 := graph [(3,1),(1,2)] [[0,3],[1,3]] (fun | 1 => 1 | 2 => 2 | _ => 0) (by decide)
+
+-- Their separating laws: the listed events abcd are equally likely.
+def law1 : List Event4 := [(0,0,0,0),(0,1,1,0),(0,2,2,1),(1,0,2,1),(1,1,2,1),(1,2,2,0)]
+def law2 : List Event4 := [(0,0,0,0),(1,1,0,1),(0,2,0,0),(2,0,1,1),(1,1,0,0),(2,2,1,1)]
+def law3 : List Event4 := [(0,0,1,3),(0,2,1,1),(1,0,1,3),(1,2,1,1),(2,0,1,1),(2,2,0,2)]
+def law4 : List Event4 := [(0,0,2,1),(0,2,2,0),(1,1,3,0),(1,2,2,1)]
+
+theorem law1_y1 : Realizes K y1 Four (flat law1 (1/2 * (1/3))) := by
+  refine flat_realized _ _ _ _ (fun | 0 => [0,2] | 1 => [1,2]) (by decide) coin die
+    [0,1] [0,1,2] _ _ coin_sum die_sum
+    (fun
+      | 0 => fun z _ => (z 0 (by decide)).castSucc
+      | 1 => fun z _ => (z 1 (by decide)).castSucc
+      | 2 => fun z _ => if z 0 (by decide) = 0 then (z 1 (by decide)).castSucc else 2
+      | 3 => fun _ x => if (x 0 (by decide) = 0) = (x 1 (by decide) = 2) then 1 else 0)
+    (fun a b => (a.castSucc,b.castSucc,if a = 0 then b.castSucc else 2,
+      if (a = 0) = (b = 2) then 1 else 0)) ?_ _ ?_ ?_
+  · decide +kernel
+  · decide +kernel
+  · decide +kernel
+
+theorem law2_y2 : Realizes K y2 Four (flat law2 (1/2 * (1/3))) := by
+  let d : Fin 3 → Fin 3 → Fin 4 := fun s b => if (s = 0) = (b = 1) then 1 else 0
+  let a : Fin 3 → Fin 4 → Fin 4 := fun s d => if (s = 0) = (d = 1) then 1 else
+    if d = 1 then 2 else 0
+  refine flat_realized _ _ _ _ (fun | 0 => [0,3] | 1 => [1,3]) (by decide) coin die
+    [0,1] [0,1,2] _ _ coin_sum die_sum
+    (fun
+      | 0 => fun z x => a (z 0 (by decide)) (x 3 (by decide))
+      | 1 => fun z _ => (z 1 (by decide)).castSucc
+      | 2 => fun _ x => if x 0 (by decide) = 2 then 1 else 0
+      | 3 => fun z _ => d (z 0 (by decide)) (z 1 (by decide)))
+    (fun s b => (a s (d s b),b.castSucc,if a s (d s b) = 2 then 1 else 0,d s b)) ?_ _ ?_ ?_
+  · decide +kernel
+  · decide +kernel
+  · decide +kernel
+
+theorem law3_y3 : Realizes K y3 Four (flat law3 (1/3 * (1/2))) := by
+  let d : Fin 3 → Fin 3 → Fin 4 := fun a b => if b = 0 then if a = 2 then 1 else 3 else
+    if a = 2 then 2 else 1
+  refine flat_realized _ _ _ _ (fun | 0 => [0,3] | 1 => [1,3]) (by decide) die coin
+    [0,1,2] [0,1] _ _ die_sum coin_sum
+    (fun
+      | 0 => fun z _ => (z 0 (by decide)).castSucc
+      | 1 => fun z _ => if z 1 (by decide) = 0 then 0 else 2
+      | 2 => fun _ x => if x 3 (by decide) = 2 then 0 else 1
+      | 3 => fun z _ => d (z 0 (by decide)) (z 1 (by decide)))
+    (fun a b => (a.castSucc,if b = 0 then 0 else 2,if d a b = 2 then 0 else 1,d a b)) ?_ _ ?_ ?_
+  · decide +kernel
+  · decide +kernel
+  · decide +kernel
+
+theorem law4_y4 : Realizes K y4 Four (flat law4 (1/2 * (1/2))) := by
+  let d : Fin 3 → Fin 3 → Fin 4 := fun a e => if a = e then 1 else 0
+  let b : Fin 3 → Fin 4 → Fin 4 := fun e d => if e = 1 then 2 else if d = 1 then 0 else 1
+  refine flat_realized _ _ _ _ (fun | 0 => [0,3] | 1 => [1,3]) (by decide) coin coin
+    [0,1] [0,1] _ _ coin_sum coin_sum
+    (fun
+      | 0 => fun z _ => (z 0 (by decide)).castSucc
+      | 1 => fun z x => b (z 1 (by decide)) (x 3 (by decide))
+      | 2 => fun _ x => if x 1 (by decide) = 1 then 3 else 2
+      | 3 => fun z _ => d (z 0 (by decide)) (z 1 (by decide)))
+    (fun a e => (a.castSucc,b e (d a e),if b e (d a e) = 1 then 3 else 2,d a e)) ?_ _ ?_ ?_
+  · decide +kernel
+  · decide +kernel
+  · decide +kernel
+
+theorem law1_not_x4 : ¬ Realizes K x4 Four (flat law1 (1/2 * (1/3))) := by
+  refine flat_excluded law1 _ 2 1 (fun a => decide (a = 0)) (fun b => decide (b = 2))
+    (by decide +kernel) (2/3) (1/6) (1/3) ?_ ?_ ?_ (by grind)
+  · rw [show (grid.countP _) = 4 by decide +kernel]; simp only [times]; grind
+  · rw [show (grid.countP _) = 1 by decide +kernel]; simp only [times]; grind
+  · rw [show (grid.countP _) = 2 by decide +kernel]; simp only [times]; grind
+
+theorem law2_not_x4 : ¬ Realizes K x4 Four (flat law2 (1/2 * (1/3))) := by
+  refine flat_excluded law2 _ 0 0 (fun a => decide (a = 1)) (fun b => decide (b = 1))
+    (by decide +kernel) (2/3) (1/6) (1/3) ?_ ?_ ?_ (by grind)
+  · rw [show (grid.countP _) = 4 by decide +kernel]; simp only [times]; grind
+  · rw [show (grid.countP _) = 1 by decide +kernel]; simp only [times]; grind
+  · rw [show (grid.countP _) = 2 by decide +kernel]; simp only [times]; grind
+
+theorem law3_not_x4 : ¬ Realizes K x4 Four (flat law3 (1/3 * (1/2))) := by
+  refine flat_excluded law3 _ 1 1 (fun a => decide (a = 2)) (fun b => decide (b = 0))
+    (by decide +kernel) (5/6) (1/6) (1/3) ?_ ?_ ?_ (by grind)
+  · rw [show (grid.countP _) = 5 by decide +kernel]; simp only [times]; grind
+  · rw [show (grid.countP _) = 1 by decide +kernel]; simp only [times]; grind
+  · rw [show (grid.countP _) = 2 by decide +kernel]; simp only [times]; grind
+
+theorem law4_not_x4 : ¬ Realizes K x4 Four (flat law4 (1/2 * (1/2))) := by
+  refine flat_excluded law4 _ 2 1 (fun a => decide (a = 0)) (fun b => decide (b = 0))
+    (by decide +kernel) (3/4) (1/4) (1/4) ?_ ?_ ?_ (by grind)
+  · rw [show (grid.countP _) = 3 by decide +kernel]; simp only [times]; grind
+  · rw [show (grid.countP _) = 1 by decide +kernel]; simp only [times]; grind
+  · rw [show (grid.countP _) = 1 by decide +kernel]; simp only [times]; grind
+
+-- Claim C24: X4 observationally dominates none of the four graphs.
+theorem x4_not_dominates : ¬ Dominates K x4 y1 ∧ ¬ Dominates K x4 y2 ∧
+    ¬ Dominates K x4 y3 ∧ ¬ Dominates K x4 y4 := by
+  have e : ∀ i, Interpretations.Enum (Four i) := fun _ =>
+    (⟨[0,1,2,3],by decide⟩ : Interpretations.Enum (Fin 4))
+  exact ⟨fun h => law1_not_x4 (h _ e _ law1_y1),fun h => law2_not_x4 (h _ e _ law2_y2),
+    fun h => law3_not_x4 (h _ e _ law3_y3),fun h => law4_not_x4 (h _ e _ law4_y4)⟩
+
+end laws
+
+end Figure32a.Matching
