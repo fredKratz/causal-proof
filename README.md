@@ -91,3 +91,7 @@ lake env lean /tmp/show.lean
 | [`AGENTS.md`](AGENTS.md), [`REVIEW.md`](REVIEW.md) | Rules for the AI agents that work here |
 
 The checker is adapted from [LeftToSolve verification](https://github.com/lefttosolve2/open-math-agents/blob/main/VERIFY.md) and [Expositions](https://expositions.dev/) review practices.
+
+## Licence
+
+[Apache License 2.0](LICENSE). It covers the contents of this repository, not the paper by Maciel Ansanelli, Wolfe and Spekkens or the preprint by Blaschke, which belong to their authors.
