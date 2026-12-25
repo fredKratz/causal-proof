@@ -9,3 +9,6 @@ name = "Conjecture3"
 
 [[lean_lib]]
 name = "Conjecture1"
+
+[[lean_lib]]
+name = "Conjecture3Reduced"

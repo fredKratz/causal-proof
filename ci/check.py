@@ -8,6 +8,7 @@ pin = "leanprover/lean4:v4.33.1"
 proof = P("Figure32a.lean")
 standalone = P("Conjecture3.lean")
 conjecture1 = P("Conjecture1.lean")
+reduced = P("Conjecture3Reduced.lean")
 STANDALONE_DECLS = [
     "Conjecture3.star_realized",
     "Conjecture3.star_excluded",
@@ -23,6 +24,16 @@ CONJECTURE1_DECLS = [
     "Conjecture1.poly_vanish_at_third",
     "Conjecture1.refute_conjecture1",
     "Conjecture1.refute_conjecture1_rat",
+]
+REDUCED_DECLS = [
+    "Conjecture3Reduced.panelG_every_support",
+    "Conjecture3Reduced.same_supports",
+    "Conjecture3Reduced.star_in_saturated",
+    "Conjecture3Reduced.star_excluded",
+    "Conjecture3Reduced.conjecture3_false",
+    "Conjecture3Reduced.equality_reading_false",
+    "Conjecture3Reduced.single_size_false",
+    "Conjecture3Reduced.rational_case",
 ]
 
 class Reject(Exception):
@@ -119,6 +130,8 @@ def check():
         expected.add(standalone)
     if conjecture1.exists():
         expected.add(conjecture1)
+    if reduced.exists():
+        expected.add(reduced)
     if files != expected:
         raise Reject("unregistered or missing Lean files: " + str(files))
     validate(proof.read_text())
@@ -126,6 +139,8 @@ def check():
         validate_standalone(standalone.read_text())
     if conjecture1.exists():
         validate_standalone(conjecture1.read_text())
+    if reduced.exists():
+        validate_standalone(reduced.read_text())
     audit_source = P("ci/Audit.lean").read_text()
     audit_decls(audit_source)
     with tempfile.TemporaryDirectory() as tmp:
@@ -135,6 +150,8 @@ def check():
             copy_list.append(standalone)
         if conjecture1.exists():
             copy_list.append(conjecture1)
+        if reduced.exists():
+            copy_list.append(reduced)
         for f in copy_list:
             shutil.copyfile(f, P(tmp)/f.name)
         def run(*args):
@@ -154,6 +171,11 @@ def check():
             run("lake","env","lean","-DwarningAsError=true",conjecture1.name)
             audit_extra(tmp, "Conjecture1", CONJECTURE1_DECLS)
             run("lake","env","leanchecker","--verbose","Conjecture1")
+        if reduced.exists():
+            run("lake","build","Conjecture3Reduced")
+            run("lake","env","lean","-DwarningAsError=true",reduced.name)
+            audit_extra(tmp, "Conjecture3Reduced", REDUCED_DECLS)
+            run("lake","env","leanchecker","--verbose","Conjecture3Reduced")
 
 if __name__ == "__main__":
     result = {"verdict":"accepted","reason":"Lean, axiom audit and kernel replay passed"}
