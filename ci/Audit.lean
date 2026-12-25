@@ -157,7 +157,27 @@ run_cmd do
                ``Figure32a.Refute.star_realized, ``Figure32a.Refute.not_interpB,
                ``Figure32a.Star.lower, ``Figure32a.Star.upper, ``Figure32a.Star.realizes,
                ``Figure32a.GrowingZ.extendPlan, ``Figure32a.GrowingZ.criterion,
-               ``Figure32a.GrowingZ.realizes] do
+               ``Figure32a.GrowingZ.realizes,
+               ``Figure32a.SwapLaw.fifth_point, ``Figure32a.SwapLaw.half_point,
+               ``Figure32a.SwapLaw.swap_realized, ``Figure32a.SwapLaw.lsum_le,
+               ``Figure32a.SwapLaw.lsum_swap, ``Figure32a.SwapLaw.at_most_zero,
+               ``Figure32a.SwapLaw.at_most_one, ``Figure32a.SwapLaw.at_most_two,
+               ``Figure32a.SwapLaw.mean, ``Figure32a.SwapLaw.opposite, ``Figure32a.SwapLaw.box,
+               ``Figure32a.SwapLaw.no_table, ``Figure32a.SwapLaw.swap_excluded,
+               ``Figure32a.SwapLaw.enum_five_mem, ``Figure32a.SwapLaw.enum_five,
+               ``Figure32a.SwapLaw.enum_label, ``Figure32a.SwapLaw.panelG_not_dominates_spokes,
+               ``Figure32a.Conjecture2.dominates_refl, ``Figure32a.Conjecture2.dominates_trans,
+               ``Figure32a.Conjecture2.structural_dominates,
+               ``Figure32a.Conjecture2.chain_dominates, ``Figure32a.Conjecture2.conjecture2_iff,
+               ``Figure32a.Conjecture2.refutes, ``Figure32a.Conjecture2.solution_unique,
+               ``Figure32a.Conjecture2.bounded, ``Figure32a.Conjecture2.solution_exists,
+               ``Figure32a.Conjecture2.expect_one, ``Figure32a.Conjecture2.four,
+               ``Figure32a.Conjecture2.under_down, ``Figure32a.Conjecture2.weighted_map',
+               ``Figure32a.Conjecture2.joint_succ, ``Figure32a.Conjecture2.joint_expect,
+               ``Figure32a.Conjecture2.sum_comm, ``Figure32a.Conjecture2.two_copies,
+               ``Figure32a.Conjecture2.to_panelG, ``Figure32a.Conjecture2.tuple_iff,
+               ``Figure32a.Conjecture2.sum_rotate, ``Figure32a.Conjecture2.from_spokes,
+               ``Figure32a.Conjecture2.panelGraph_not_dominates] do
     let axs ← Lean.collectAxioms decl
     for ax in axs do
       unless allowed.contains ax do
