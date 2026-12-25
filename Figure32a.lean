@@ -12428,3 +12428,736 @@ theorem x4_not_dominates : ¬ Dominates K x4 y1 ∧ ¬ Dominates K x4 y2 ∧
 end laws
 
 end Figure32a.Matching
+
+-- Claim C28, the Lean version of C25: the uneven law is not a law of X4, although two
+-- more marginalized DAGs realize it. Nodes 0, 1, 2, 3 are a, b, c, d.
+namespace Figure32a.Uneven
+open Lean.Grind Both Paper Refute SwapLaw Conjecture2 Matching
+
+variable {K : Type} [Field K] [LE K] [LT K] [Std.IsLinearOrder K]
+  [Std.LawfulOrderLT K] [OrderedRing K]
+
+-- The six 2-element subsets of {0,1,2,3}. Label z < 3 is {0,1,2} without z, and label
+-- z + 3 is {z,3}.
+def has (a : Fin 6) (x : Fin 4) : Bool :=
+  if a.val < 3 then decide (x ≠ 3 ∧ x.val ≠ a.val) else decide (x = 3 ∨ x.val + 3 = a.val)
+
+-- Every 2-element subset has exactly one label, and every label is such a subset.
+theorem has_pairs : (∀ x y : Fin 4, x ≠ y → ∃ a, (∀ t, has a t = true ↔ t = x ∨ t = y) ∧
+    ∀ a', (∀ t, has a' t = true ↔ t = x ∨ t = y) → a' = a) ∧
+    ∀ a, ∃ x y : Fin 4, x ≠ y ∧ ∀ t, has a t = true ↔ t = x ∨ t = y := by decide +kernel
+
+-- The events of the law: c = 1 iff b is in a, and d = 1 iff c = 0 and b = 3.
+def Good (a : Fin 6) (b : Fin 4) (c d : Bool) : Prop :=
+  c = has a b ∧ d = (!has a b && decide (b = 3))
+
+instance (a : Fin 6) (b : Fin 4) (c d : Bool) : Decidable (Good a b c d) :=
+  inferInstanceAs (Decidable (_ ∧ _))
+
+abbrev Vis : Fin 4 → Type := vis (Fin 6) (Fin 4) Bool Bool
+
+-- The uneven law: a and b are uniform and independent, so there are 24 equal events.
+noncomputable def uneven (x : (i : Fin 4) → Vis i) : K :=
+  ind (Good (x 0) (x 1) (x 2) (x 3)) * (1/24)
+
+section events
+variable {P Q R : Type} (sp : Source K P) (sq : Source K Q) (sr : Source K R)
+
+-- The chance of an event of three independent sources.
+noncomputable def pr3 (E : P → Q → R → Prop) : K :=
+  sp.sum fun p => sq.sum fun q => sr.sum fun r => ind (E p q r)
+
+theorem ind_mono {A B : Prop} (h : A → B) : (ind A : K) ≤ ind B := by
+  by_cases a : A
+  · rw [ind_true a,ind_true (h a)]; grind
+  · rw [ind_false a]; exact ind_nonneg _
+
+omit [LE K] [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem ind_and (A B : Prop) : (ind (A ∧ B) : K) = ind A * ind B := by
+  by_cases a : A
+  · by_cases b : B
+    · rw [ind_true ⟨a,b⟩,ind_true a,ind_true b]; grind
+    · rw [ind_false fun h => b h.2,ind_false b]; grind
+  · rw [ind_false fun h => a h.1,ind_false a]; grind
+
+omit [LE K] [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem ind_or {A B : Prop} (h : ¬ (A ∧ B)) : (ind (A ∨ B) : K) = ind A + ind B := by
+  by_cases a : A
+  · rw [ind_true (.inl a),ind_true a,ind_false fun b => h ⟨a,b⟩]; grind
+  · by_cases b : B
+    · rw [ind_true (.inr b),ind_false a,ind_true b]; grind
+    · rw [ind_false fun q => q.elim a b,ind_false a,ind_false b]; grind
+
+theorem pr3_le (E F : P → Q → R → Prop)
+    (h : ∀ p q r, Live sp p → Live sq q → Live sr r → E p q r → F p q r) :
+    pr3 sp sq sr E ≤ pr3 sp sq sr F :=
+  sum_le _ _ _ fun p hp => sum_le _ _ _ fun q hq => sum_le _ _ _ fun r hr =>
+    ind_mono (h p q r hp hq hr)
+
+omit [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem pr3_or (E F : P → Q → R → Prop) (h : ∀ p q r, ¬ (E p q r ∧ F p q r)) :
+    pr3 sp sq sr (fun p q r => E p q r ∨ F p q r) = pr3 sp sq sr E + pr3 sp sq sr F := by
+  simp only [pr3,ind_or (h _ _ _),sum_add]
+
+theorem pr3_pos (E : P → Q → R → Prop) {p : P} {q : Q} {r : R} (hp : Live sp p)
+    (hq : Live sq q) (hr : Live sr r) (h : E p q r) : 0 < pr3 sp sq sr E := by
+  have nn : ∀ A : Prop, (0:K) ≤ ind A := ind_nonneg
+  refine (sum_live_iff sp _ fun _ => sum_ind_nonneg _ _ fun _ =>
+    sum_ind_nonneg _ _ fun _ => nn _).mpr ⟨p,hp,?_⟩
+  refine (sum_live_iff sq _ fun _ => sum_ind_nonneg _ _ fun _ => nn _).mpr ⟨q,hq,?_⟩
+  exact (sum_live_iff sr _ fun _ => nn _).mpr ⟨r,hr,ind_pos.mpr h⟩
+
+-- An event inside another one of no larger chance agrees with it on live points.
+theorem pr3_eq (E F : P → Q → R → Prop) (le : pr3 sp sq sr F ≤ pr3 sp sq sr E)
+    (sub : ∀ p q r, E p q r → F p q r) {p : P} {q : Q} {r : R} (hp : Live sp p)
+    (hq : Live sq q) (hr : Live sr r) (h : F p q r) : E p q r := by
+  apply Classical.byContradiction
+  intro n
+  have pos := pr3_pos sp sq sr (fun p q r => F p q r ∧ ¬ E p q r) hp hq hr ⟨h,n⟩
+  have e := pr3_or sp sq sr E (fun p q r => F p q r ∧ ¬ E p q r) fun _ _ _ z => z.2.2 z.1
+  have l := pr3_le sp sq sr (fun p q r => E p q r ∨ F p q r ∧ ¬ E p q r) F
+    fun p q r _ _ _ z => z.elim (sub p q r) And.left
+  grind
+
+-- The arithmetic-geometric mean inequality at 1, with its equality case.
+theorem mean_one (x y : K) (hx : 0 ≤ x) (hy : 0 ≤ y) (h : 1 ≤ x * y) :
+    2 ≤ x + y ∧ (x + y = 2 → x = 1 ∧ y = 1) := by
+  have sq : ∀ t : K, 0 ≤ t * t := by
+    intro t
+    by_cases p : 0 ≤ t
+    · exact OrderedRing.mul_nonneg p p
+    · have := OrderedRing.mul_nonneg (by grind : 0 ≤ -t) (by grind : 0 ≤ -t)
+      grind
+  constructor
+  · apply Classical.byContradiction
+    intro no
+    have s := sq (x - y)
+    have m := OrderedRing.mul_pos (by grind : 0 < 2 - (x + y)) (by grind : 0 < 2 + (x + y))
+    have e : (2 - (x + y)) * (2 + (x + y)) = 4 - (x - y) * (x - y) - 4 * (x * y) := by grind
+    rw [e] at m
+    generalize (x - y) * (x - y) = a at *
+    generalize x * y = b at *
+    grind
+  · intro e
+    have y' : y = 2 - x := by grind
+    subst y'
+    have e1 : x * (2 - x) = 1 - (x - 1) * (x - 1) := by grind
+    rw [e1] at h
+    have x1 : x = 1 := by
+      apply Classical.byContradiction
+      intro ne
+      by_cases p : 0 < x - 1
+      · have := OrderedRing.mul_pos p p
+        generalize (x - 1) * (x - 1) = a at *
+        grind
+      · have p' : 0 < 1 - x := by grind
+        have := OrderedRing.mul_pos p' p'
+        have e2 : (1 - x) * (1 - x) = (x - 1) * (x - 1) := by grind
+        rw [e2] at this
+        generalize (x - 1) * (x - 1) = a at *
+        grind
+    grind
+
+theorem four_cases : ∀ x : Fin 4, x = 0 ∨ x = 1 ∨ x = 2 ∨ x = 3 := by decide
+theorem six_cases : ∀ x : Fin 6, x = 0 ∨ x = 1 ∨ x = 2 ∨ x = 3 ∨ x = 4 ∨ x = 5 := by decide
+
+omit [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem total_four (g : P → Fin 4) : sp.sum (fun p => (ind (g p = 0) : K)) +
+    sp.sum (fun p => ind (g p = 1)) + sp.sum (fun p => ind (g p = 2)) +
+    sp.sum (fun p => ind (g p = 3)) = 1 := by
+  simp only [← sum_add]
+  rw [← sum_one sp]
+  refine congrArg _ (funext fun p => ?_)
+  rcases four_cases (g p) with e | e | e | e <;> rw [e] <;> simp [ind] <;> grind
+
+omit [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem total_six (g : P → Fin 6) : sp.sum (fun p => (ind (g p = 0) : K)) +
+    sp.sum (fun p => ind (g p = 1)) + sp.sum (fun p => ind (g p = 2)) +
+    sp.sum (fun p => ind (g p = 3)) + sp.sum (fun p => ind (g p = 4)) +
+    sp.sum (fun p => ind (g p = 5)) = 1 := by
+  simp only [← sum_add]
+  rw [← sum_one sp]
+  refine congrArg _ (funext fun p => ?_)
+  rcases six_cases (g p) with e | e | e | e | e | e <;> rw [e] <;> simp [ind] <;> grind
+
+end events
+
+section finite
+
+-- The labels {0,1,2} without z, and {z,3}.
+def L : Fin 3 → Fin 6
+  | 0 => 0
+  | 1 => 1
+  | 2 => 2
+
+theorem L_ne : ∀ i j, i ≠ j → L i ≠ L j := by decide
+
+theorem others : ∀ i : Fin 3, ∃ j j', j ≠ i ∧ j' ≠ i ∧ j ≠ j' := by decide
+
+def M : Fin 3 → Fin 6
+  | 0 => 3
+  | 1 => 4
+  | 2 => 5
+
+def quad (a b c d : Fin 3) : Fin 4 → Fin 3
+  | 0 => a
+  | 1 => b
+  | 2 => c
+  | 3 => d
+
+-- The value z is taken at least twice by y.
+def Rep (y : Fin 4 → Fin 3) (z : Fin 3) : Prop := ∃ i j, i ≠ j ∧ y i = z ∧ y j = z
+
+instance (y : Fin 4 → Fin 3) (z : Fin 3) : Decidable (Rep y z) :=
+  inferInstanceAs (Decidable (∃ _, _))
+
+-- Off the pair s, the map y avoids the pair a.
+def Fits (y : Fin 4 → Fin 3) (s a : Fin 6) : Prop :=
+  ∀ x, has s x = false → has a (y x).castSucc = false
+
+instance (y : Fin 4 → Fin 3) (s a : Fin 6) : Decidable (Fits y s a) :=
+  inferInstanceAs (Decidable (∀ _, _))
+
+-- A label {0,1,2} without z needs z repeated.
+theorem fits_rep : ∀ y0 y1 y2 y3 s z, Fits (quad y0 y1 y2 y3) s (L z) →
+    Rep (quad y0 y1 y2 y3) z := by decide +kernel
+
+-- Four labels go to three values, so two values are repeated or just one is.
+theorem maps : ∀ y0 y1 y2 y3,
+    (∃ i, (∀ z, Rep (quad y0 y1 y2 y3) z ↔ z ≠ i) ∧ ∃ s1 s2, ∀ s a,
+      Fits (quad y0 y1 y2 y3) s a → a = M i ∨ s = s1 ∨ s = s2) ∨
+    ∃ i, (∀ z, Rep (quad y0 y1 y2 y3) z ↔ z = i) := by decide +kernel
+
+theorem quad_eq (y : Fin 4 → Fin 3) : quad (y 0) (y 1) (y 2) (y 3) = y :=
+  funext (four.mpr ⟨rfl,rfl,rfl,rfl⟩)
+
+def clamp (x : Fin 4) : Fin 3 := if h : x.val < 3 then ⟨x.val,h⟩ else 0
+
+theorem clamp_eq : ∀ x : Fin 4, x ≠ 3 → (clamp x).castSucc = x := by decide
+
+-- Two labels are told apart by a pair, and a pair misses exactly two labels.
+theorem apart : ∀ x y : Fin 4, x ≠ y → ∃ s, has s x = true ∧ has s y = false := by decide
+
+theorem outside : ∀ s, ∃ x y : Fin 4, ∀ t, has s t = false → t = x ∨ t = y := by decide
+
+end finite
+
+-- Twelve lower bounds whose sum is attained are all attained.
+theorem squeeze (ρ : Fin 6 → K) (β : Fin 4 → K) (tρ : ρ 0 + ρ 1 + ρ 2 + ρ 3 + ρ 4 + ρ 5 = 1)
+    (tβ : β 0 + β 1 + β 2 + β 3 = 1) (low : ∀ s x, has s x = true → 2 ≤ 6 * ρ s + 4 * β x)
+    (s : Fin 6) (x : Fin 4) (m : has s x = true) : 6 * ρ s + 4 * β x = 2 := by
+  have a01 := low 0 1 rfl; have a02 := low 0 2 rfl
+  have a10 := low 1 0 rfl; have a12 := low 1 2 rfl
+  have a20 := low 2 0 rfl; have a21 := low 2 1 rfl
+  have a30 := low 3 0 rfl; have a33 := low 3 3 rfl
+  have a41 := low 4 1 rfl; have a43 := low 4 3 rfl
+  have a52 := low 5 2 rfl; have a53 := low 5 3 rfl
+  clear low
+  rcases six_cases s with rfl | rfl | rfl | rfl | rfl | rfl <;>
+    rcases four_cases x with rfl | rfl | rfl | rfl <;>
+    first | exact absurd m (by decide) | grind
+
+section core
+variable {P Q R : Type} (sp : Source K P) (sq : Source K Q) (sr : Source K R)
+  (A : Bool → Bool → R → Fin 6) (B : Bool → Bool → P → Q → Fin 4) (C : P → R → Bool)
+  (D : Bool → Q → R → Bool)
+
+-- The three sources run the equations of X4 onto the uneven law.
+def Runs : Prop := ∀ a b c d, pr3 sp sq sr (fun p q r => A c d r = a ∧ B c d p q = b ∧
+  C p r = c ∧ D c q r = d) = ind (Good a b c d) * (1/24 : K)
+
+variable {sp sq sr A B C D}
+
+theorem runs_good (h : Runs sp sq sr A B C D) {p : P} {q : Q} {r : R} (hp : Live sp p)
+    (hq : Live sq q) (hr : Live sr r) {c d : Bool} (hc : C p r = c) (hd : D c q r = d) :
+    Good (A c d r) (B c d p q) c d := by
+  apply Classical.byContradiction
+  intro n
+  have pos := pr3_pos sp sq sr (fun p' q' r' => A c d r' = A c d r ∧ B c d p' q' = B c d p q ∧
+    C p' r' = c ∧ D c q' r' = d) hp hq hr ⟨rfl,rfl,hc,hd⟩
+  rw [h,ind_false n] at pos
+  grind
+
+-- Step 1. For c = 1 the inequalities 1/24 ≤ P(a = s) P(b = x) are all tight.
+theorem tight (h : Runs sp sq sr A B C D) :
+    (∀ s, sr.sum (fun r => (ind (A true false r = s) : K)) = 1/6) ∧
+    (∀ x, sp.sum (fun p => sq.sum fun q => (ind (B true false p q = x) : K)) = 1/4) ∧
+    ∀ p q r, Live sp p → Live sq q → Live sr r →
+      (C p r = true ↔ has (A true false r) (B true false p q) = true) := by
+  let ρ : Fin 6 → K := fun s => sr.sum fun r => ind (A true false r = s)
+  let β : Fin 4 → K := fun x => sp.sum fun p => sq.sum fun q => ind (B true false p q = x)
+  have box : ∀ s x, pr3 sp sq sr (fun p q r => A true false r = s ∧ B true false p q = x) =
+      ρ s * β x := by
+    intro s x
+    simp only [pr3,ind_and,sum_mul_right,sum_mul,ρ,β]
+  have ρ0 : ∀ s, 0 ≤ ρ s := fun s => sum_ind_nonneg _ _ fun _ => ind_nonneg _
+  have β0 : ∀ x, 0 ≤ β x := fun x => sum_ind_nonneg _ _ fun _ =>
+    sum_ind_nonneg _ _ fun _ => ind_nonneg _
+  have cell : ∀ s x, has s x = true → pr3 sp sq sr (fun p q r => A true false r = s ∧
+      B true false p q = x ∧ C p r = true ∧ D true q r = false) = (1/24 : K) := by
+    intro s x m
+    rw [h,ind_true (by simp [Good,m])]; grind
+  have low : ∀ s x, has s x = true → 1/24 ≤ ρ s * β x := by
+    intro s x m
+    rw [← cell s x m,← box]
+    exact pr3_le _ _ _ _ _ fun _ _ _ _ _ _ z => ⟨z.1,z.2.1⟩
+  have mean' : ∀ s x, has s x = true → 2 ≤ 6 * ρ s + 4 * β x ∧
+      (6 * ρ s + 4 * β x = 2 → 6 * ρ s = 1 ∧ 4 * β x = 1) := by
+    intro s x m
+    refine mean_one _ _ (by have := ρ0 s; grind) (by have := β0 x; grind) ?_
+    have l := low s x m
+    have e : 6 * ρ s * (4 * β x) = 24 * (ρ s * β x) := by grind
+    rw [e]
+    generalize ρ s * β x = t at *
+    grind
+  have tρ : ρ 0 + ρ 1 + ρ 2 + ρ 3 + ρ 4 + ρ 5 = 1 := total_six sr (A true false)
+  have tβ : β 0 + β 1 + β 2 + β 3 = 1 := by
+    have e := total_four (prod sp sq) fun z => B true false z.1 z.2
+    simp only [sum_prod] at e
+    exact e
+  have all : ∀ s x, has s x = true → 6 * ρ s = 1 ∧ 4 * β x = 1 := by
+    intro s x m
+    exact (mean' s x m).2 (squeeze ρ β tρ tβ (fun s x m => (mean' s x m).1) s x m)
+  have hρ : ∀ s, ρ s = 1/6 := by
+    intro s
+    obtain ⟨x,m⟩ : ∃ x, has s x = true := by revert s; decide
+    have := (all s x m).1; grind
+  have hβ : ∀ x, β x = 1/4 := by
+    intro x
+    obtain ⟨s,m⟩ : ∃ s, has s x = true := by revert x; decide
+    have := (all s x m).2; grind
+  refine ⟨hρ,hβ,fun p q r hp hq hr => ⟨fun c => ?_,fun m => ?_⟩⟩
+  · cases d : D true q r with
+    | false => exact (runs_good h hp hq hr c d).1.symm
+    | true =>
+      obtain ⟨g1,g2⟩ := runs_good h hp hq hr c d
+      rw [← g1] at g2; exact absurd g2 (by simp)
+  · refine (pr3_eq sp sq sr (fun p' q' r' => A true false r' = A true false r ∧
+      B true false p' q' = B true false p q ∧ C p' r' = true ∧ D true q' r' = false)
+      (fun p' q' r' => A true false r' = A true false r ∧ B true false p' q' = B true false p q)
+      ?_ (fun _ _ _ z => ⟨z.1,z.2.1⟩) hp hq hr ⟨rfl,rfl⟩).2.2.1
+    rw [cell _ _ m,box,hρ,hβ]; grind
+
+-- Steps 2 and 3: the half c = 0 has no room for the uneven split of b.
+theorem no_run (h : Runs sp sq sr A B C D) : False := by
+  obtain ⟨hρ,hβ,hC⟩ := tight h
+  obtain ⟨q0,hq0⟩ := live_exists sq
+  let s : R → Fin 6 := A true false
+  let a : R → Fin 6 := A false false
+  let b : P → Fin 4 := fun p => B true false p q0
+  -- For c = 1 the value b does not depend on q.
+  have hb : ∀ p q, Live sp p → Live sq q → B true false p q = b p := by
+    intro p q hp hq
+    apply Classical.byContradiction
+    intro ne
+    obtain ⟨t,t1,t2⟩ := apart _ _ ne
+    have pos : 0 < sr.sum fun r => (ind (A true false r = t) : K) := by rw [hρ]; grind
+    obtain ⟨r,hr,e⟩ := (sum_live_iff sr _ fun _ => ind_nonneg _).mp pos
+    have e' := ind_pos.mp e
+    have c1 := (hC p q r hp hq hr).mpr (by rw [e']; exact t1)
+    have c2 := (hC p q0 r hp hq0 hr).mp c1
+    rw [e'] at c2
+    exact absurd (c2.symm.trans t2) (by decide)
+  have hC' : ∀ p r, Live sp p → Live sr r → (C p r = false ↔ has (s r) (b p) = false) := by
+    intro p r hp hr
+    have := hC p q0 r hp hq0 hr
+    show _ ↔ has (A true false r) (B true false p q0) = false
+    cases x : C p r <;> cases y : has (A true false r) (B true false p q0) <;> simp_all
+  have hβ' : ∀ x, sp.sum (fun p => (ind (b p = x) : K)) = 1/4 := by
+    intro x
+    rw [← hβ x]
+    refine sum_congr _ _ _ fun p hp => ?_
+    rw [← sum_const sq (ind (b p = x))]
+    exact sum_congr _ _ _ fun q hq => by rw [hb p q hp hq]
+  -- Given r, the event c = 0 has chance at most one half.
+  have half : ∀ r, Live sr r → sp.sum (fun p => (ind (C p r = false) : K)) ≤ 1/2 := by
+    intro r hr
+    obtain ⟨x,y,o⟩ := outside (s r)
+    have l : sp.sum (fun p => (ind (C p r = false) : K)) ≤
+        sp.sum fun p => ind (b p = x) + ind (b p = y) := by
+      refine sum_le _ _ _ fun p hp => ?_
+      by_cases c : C p r = false
+      · have n1 : (0:K) ≤ ind (b p = x) := ind_nonneg _
+        have n2 : (0:K) ≤ ind (b p = y) := ind_nonneg _
+        rw [ind_true c]
+        rcases o _ ((hC' p r hp hr).mp c) with e | e
+        · rw [ind_true e]; grind
+        · rw [ind_true e]; grind
+      · rw [ind_false c]
+        have n1 : (0:K) ≤ ind (b p = x) := ind_nonneg _
+        have n2 : (0:K) ≤ ind (b p = y) := ind_nonneg _
+        grind
+    rw [sum_add,hβ',hβ'] at l
+    grind
+  -- A live p for every value of b, and the map y that q defines.
+  have reach : ∀ x, ∃ p, Live sp p ∧ b p = x := by
+    intro x
+    have pos : 0 < sp.sum fun p => (ind (b p = x) : K) := by rw [hβ']; grind
+    obtain ⟨p,hp,e⟩ := (sum_live_iff sp _ fun _ => ind_nonneg _).mp pos
+    exact ⟨p,hp,ind_pos.mp e⟩
+  let at' : Fin 4 → P := fun x => Classical.choose (reach x)
+  have hat : ∀ x, Live sp (at' x) ∧ b (at' x) = x := fun x => Classical.choose_spec (reach x)
+  let y : Q → Fin 4 → Fin 3 := fun q x => clamp (B false false (at' x) q)
+  have fits : ∀ q r, Live sq q → Live sr r → D false q r = false → Fits (y q) (s r) (a r) := by
+    intro q r hq hr d x m
+    obtain ⟨hp,e⟩ := hat x
+    have c : C (at' x) r = false := (hC' _ r hp hr).mpr (by rw [e]; exact m)
+    obtain ⟨g1,g2⟩ := runs_good h hp hq hr c d
+    rw [← g1] at g2
+    have ne : B false false (at' x) q ≠ 3 := by
+      intro z; rw [z] at g2; exact absurd g2 (by decide)
+    show has (A false false r) (clamp (B false false (at' x) q)).castSucc = false
+    rw [clamp_eq _ ne]; exact g1.symm
+  -- The masses for c = d = 0, seen from q and r.
+  let G : Fin 6 → K := fun t => sq.sum fun q => sr.sum fun r => ind (D false q r = false ∧ a r = t)
+  have mass0 : ∀ t, pr3 sp sq sr (fun p q r => C p r = false ∧ D false q r = false ∧ a r = t) ≤
+      1/2 * G t := by
+    intro t
+    have e := (sum_rotate sq sr sp fun q r p =>
+      (ind (C p r = false ∧ D false q r = false ∧ a r = t) : K)).symm
+    refine Std.le_trans (Std.le_of_eq e) ?_
+    simp only [G,← sum_mul]
+    refine sum_le _ _ _ fun q _ => sum_le _ _ _ fun r hr => ?_
+    simp only [ind_and (C _ _ = false),sum_mul_right]
+    exact OrderedRing.mul_le_mul_of_nonneg_right (half r hr) (ind_nonneg _)
+  have cell : ∀ t x, Good t x false false → pr3 sp sq sr (fun p q r => a r = t ∧
+      B false false p q = x ∧ C p r = false ∧ D false q r = false) = (1/24 : K) := by
+    intro t x g
+    refine (h t x false false).trans ?_
+    rw [ind_true g]; grind
+  have one : ∀ t x, Good t x false false → 1/12 ≤ G t := by
+    intro t x g
+    have l := pr3_le sp sq sr _ (fun p q r => C p r = false ∧ D false q r = false ∧ a r = t)
+      fun p q r _ _ _ (z : a r = t ∧ B false false p q = x ∧ C p r = false ∧
+        D false q r = false) => ⟨z.2.2.1,z.2.2.2,z.1⟩
+    rw [cell t x g] at l
+    have := mass0 t
+    grind
+  have two' : ∀ t x x', x ≠ x' → Good t x false false → Good t x' false false → 1/6 ≤ G t := by
+    intro t x x' ne g g'
+    have l := pr3_le sp sq sr (fun p q r => (a r = t ∧ B false false p q = x ∧ C p r = false ∧
+        D false q r = false) ∨ (a r = t ∧ B false false p q = x' ∧ C p r = false ∧
+        D false q r = false)) (fun p q r => C p r = false ∧ D false q r = false ∧ a r = t)
+      fun p q r _ _ _ z => z.elim (fun z => ⟨z.2.2.1,z.2.2.2,z.1⟩)
+        fun z => ⟨z.2.2.1,z.2.2.2,z.1⟩
+    rw [pr3_or _ _ _ _ _ fun p q r z => ne (z.1.2.1.symm.trans z.2.2.1),cell t x g,
+      cell t x' g'] at l
+    have := mass0 t
+    grind
+  let H : Fin 6 → K := fun t => sr.sum fun r => ind (a r = t)
+  let f : Fin 3 → K := fun z => sq.sum fun q => ind (Rep (y q) z)
+  let T : Q → K := fun q => sr.sum fun r => ind (D false q r = false)
+  have tH : H 0 + H 1 + H 2 + H 3 + H 4 + H 5 = 1 := total_six sr a
+  have GT : G 0 + G 1 + G 2 + G 3 + G 4 + G 5 ≤ sq.sum T := by
+    simp only [G,T,← sum_add]
+    refine sum_le _ _ _ fun q _ => sum_le _ _ _ fun r _ => ?_
+    by_cases d : D false q r = false
+    · rcases six_cases (a r) with e | e | e | e | e | e <;> rw [e,d] <;> simp [ind] <;> grind
+    · simp [ind,d]; grind
+  have GH : ∀ t, G t ≤ H t := by
+    intro t
+    have e : sq.sum (fun _ => H t) = H t := sum_const sq _
+    rw [← e]
+    exact sum_le _ _ _ fun q _ => sum_le _ _ _ fun r _ => ind_mono And.right
+  have Gf : ∀ z, G (L z) ≤ f z * H (L z) := by
+    intro z
+    simp only [f,← sum_mul_right]
+    refine sum_le _ _ _ fun q hq => ?_
+    simp only [H,← sum_mul]
+    refine sum_le _ _ _ fun r hr => ?_
+    rw [← ind_and]
+    refine ind_mono fun ⟨d,e⟩ => ⟨?_,e⟩
+    have k := fits q r hq hr d
+    rw [e,← quad_eq (y q)] at k
+    have := fits_rep _ _ _ _ _ _ k
+    rwa [quad_eq] at this
+  have f0 : ∀ z, 0 ≤ f z ∧ f z ≤ 1 := fun z => chance sq _
+  have H0 : ∀ t, 0 ≤ H t := fun t => sum_ind_nonneg _ _ fun _ => ind_nonneg _
+  have gL : ∀ z, 1/12 ≤ G (L z) := fun z => one _ z.castSucc (by revert z; decide)
+  have gM : ∀ z, 1/6 ≤ G (M z) := by
+    intro z
+    obtain ⟨x,x',ne,g,g'⟩ : ∃ x x', x ≠ x' ∧ Good (M z) x false false ∧
+      Good (M z) x' false false := by revert z; decide
+    exact two' _ x x' ne g g'
+  -- Tangent lines of 1/12 ≤ f z * H (L z) at f z = 1/2 and f z = 2/3.
+  have tan1 : ∀ z, 2 ≤ 6 * H (L z) + 2 * f z := by
+    intro z
+    refine (mean_one _ _ (by have := H0 (L z); grind) (by have := (f0 z).1; grind) ?_).1
+    have e : 6 * H (L z) * (2 * f z) = 12 * (f z * H (L z)) := by grind
+    have l1 := Gf z; have l2 := gL z
+    rw [e]
+    generalize f z * H (L z) = t at *
+    grind
+  have tan2 : ∀ z, 2 ≤ 8 * H (L z) + 3/2 * f z := by
+    intro z
+    refine (mean_one _ _ (by have := H0 (L z); grind) (by have := (f0 z).1; grind) ?_).1
+    have e : 8 * H (L z) * (3/2 * f z) = 12 * (f z * H (L z)) := by grind
+    have l1 := Gf z; have l2 := gL z
+    rw [e]
+    generalize f z * H (L z) = t at *
+    grind
+  have hL : ∀ z, 1/12 ≤ H (L z) := fun z => Std.le_trans (gL z) (GH _)
+  have hM : ∀ z, 1/6 ≤ H (M z) := fun z => Std.le_trans (gM z) (GH _)
+  have three : ∀ z : Fin 3, z = 0 ∨ z = 1 ∨ z = 2 := by decide
+  -- One or two values are repeated.
+  let ν : Q → K := fun q => ind (Rep (y q) 0) + ind (Rep (y q) 1) + ind (Rep (y q) 2)
+  have cases' : ∀ q, (∃ i, (∀ z, Rep (y q) z ↔ z ≠ i) ∧ ∃ s1 s2, ∀ s a, Fits (y q) s a →
+      a = M i ∨ s = s1 ∨ s = s2) ∨ ∃ i, (∀ z, Rep (y q) z ↔ z = i) := by
+    intro q
+    have := maps (y q 0) (y q 1) (y q 2) (y q 3)
+    rwa [quad_eq] at this
+  have ν2 : ∀ q, ν q ≤ 2 := by
+    intro q
+    rcases cases' q with ⟨i,k,-⟩ | ⟨i,k⟩ <;> simp only [ν,k] <;>
+      rcases three i with rfl | rfl | rfl <;> simp [ind] <;> grind
+  have sν : sq.sum ν = f 0 + f 1 + f 2 := by simp only [ν,f,sum_add]
+  have ν2' : sq.sum ν ≤ 2 := by
+    have := sum_le sq ν (fun _ => 2) fun q _ => ν2 q
+    rwa [sum_const] at this
+  have t10 := tan1 0; have t11 := tan1 1; have t12 := tan1 2
+  have t20 := tan2 0; have t21 := tan2 1; have t22 := tan2 2
+  have l0 := hL 0; have l1 := hL 1; have l2 := hL 2
+  have m0 := hM 0; have m1 := hM 1; have m2 := hM 2
+  simp only [L,M] at t10 t11 t12 t20 t21 t22 l0 l1 l2 m0 m1 m2
+  rw [sν] at ν2'
+  have top : ∀ i, H (M i) ≤ 7/24 := by
+    intro i
+    rcases three i with rfl | rfl | rfl <;> simp only [M] <;> grind
+  have bound : ∀ q, Live sq q → T q ≤ 5/6 - 5/24 * (ν q - 1) := by
+    intro q hq
+    rcases cases' q with ⟨i,k,s1,s2,k'⟩ | ⟨i,k⟩
+    · have n : ν q = 2 := by
+        simp only [ν,k]
+        rcases three i with rfl | rfl | rfl <;> simp [ind] <;> grind
+      have l : T q ≤ sr.sum fun r => ind (a r = M i) + ind (s r = s1) + ind (s r = s2) := by
+        refine sum_le _ _ _ fun r hr => ?_
+        have n1 : (0:K) ≤ ind (a r = M i) := ind_nonneg _
+        have n2 : (0:K) ≤ ind (s r = s1) := ind_nonneg _
+        have n3 : (0:K) ≤ ind (s r = s2) := ind_nonneg _
+        by_cases d : D false q r = false
+        · rw [ind_true d]
+          rcases k' _ _ (fits q r hq hr d) with e | e | e
+          · rw [ind_true e]; grind
+          · rw [ind_true e]; grind
+          · rw [ind_true e]; grind
+        · rw [ind_false d]; grind
+      have r1 : sr.sum (fun r => (ind (s r = s1) : K)) = 1/6 := hρ s1
+      have r2 : sr.sum (fun r => (ind (s r = s2) : K)) = 1/6 := hρ s2
+      rw [sum_add,sum_add,r1,r2] at l
+      have := top i
+      have l' : T q ≤ H (M i) + 1/6 + 1/6 := l
+      rw [n]; grind
+    · have n : ν q = 1 := by
+        simp only [ν,k]
+        rcases three i with rfl | rfl | rfl <;> simp [ind] <;> grind
+      have out : ∀ j j', j ≠ i → j' ≠ i → j ≠ j' → T q + H (L j) + H (L j') ≤ 1 := by
+        intro j j' h1 h2 h3
+        simp only [T,H,← sum_add]
+        rw [← sum_one sr]
+        refine sum_le _ _ _ fun r hr => ?_
+        have no : ∀ z, z ≠ i → D false q r = false → a r ≠ L z := by
+          intro z hz d e
+          have w := fits q r hq hr d
+          rw [e,← quad_eq (y q)] at w
+          have w' := fits_rep _ _ _ _ _ _ w
+          rw [quad_eq] at w'
+          exact hz ((k z).mp w')
+        have ne := L_ne j j' h3
+        by_cases d : D false q r = false
+        · rw [ind_true d,ind_false (no j h1 d),ind_false (no j' h2 d)]; grind
+        · rw [ind_false d]
+          by_cases e : a r = L j
+          · rw [ind_true e,ind_false fun e' => ne (e.symm.trans e')]; grind
+          · rw [ind_false e]
+            have : (ind (a r = L j') : K) ≤ 1 := ind_le_one _
+            grind
+      rw [n]
+      obtain ⟨j,j',h1,h2,h3⟩ := others i
+      have := out j j' h1 h2 h3
+      have := hL j; have := hL j'
+      grind
+  have fin := sum_le sq T _ bound
+  have e : sq.sum (fun q => 5/6 - 5/24 * (ν q - 1)) = 25/24 - 5/24 * (f 0 + f 1 + f 2) := by
+    rw [← sν]
+    have e1 : (fun q => 5/6 - 5/24 * (ν q - 1)) = fun q => 25/24 + (-5/24) * ν q := by
+      funext q; grind
+    rw [e1,sum_add,sum_const,sum_mul]; grind
+  rw [e] at fin
+  have g0 := gL 0; have g1 := gL 1; have g2 := gL 2
+  have g3 := gM 0; have g4 := gM 1; have g5 := gM 2
+  simp only [L,M] at g0 g1 g2 g3 g4 g5
+  grind
+
+end core
+
+section laws
+
+-- X4 does not realize the uneven law.
+theorem uneven_not_x4 : ¬ Realizes K x4 Vis uneven := by
+  intro r
+  obtain ⟨Z,J,A,B,C,D,h⟩ := to_x4 r
+  exact no_run (sp := J) (sq := J) (sr := J) (A := A) (B := B) (C := C) (D := D)
+    fun a b c d => (h (tup a b c d)).symm
+
+-- The same law with c copied into b, needed for the second graph.
+abbrev Vis' : Fin 4 → Type := vis (Fin 6) (Fin 4 × Bool) Bool Bool
+
+noncomputable def uneven' (x : (i : Fin 4) → Vis' i) : K :=
+  ind ((x 1 : Fin 4 × Bool).2 = x 2 ∧ Good (x 0) (x 1 : Fin 4 × Bool).1 (x 2) (x 3)) * (1/24)
+
+-- Forgetting the copy turns a mechanism for this law into one for the uneven law.
+theorem uneven'_not_x4 : ¬ Realizes K x4 Vis' uneven' := by
+  intro r
+  obtain ⟨Z,J,A,B,C,D,h⟩ := to_x4 r
+  refine no_run (sp := J) (sq := J) (sr := J) (A := A)
+    (B := fun c d u v => (B c d u v : Fin 4 × Bool).1) (C := C) (D := D) fun a b c d => ?_
+  let E : Bool → Z → Z → Z → Prop := fun e u v w => A c d w = a ∧ B c d u v = (b,e) ∧
+    C u w = c ∧ D c v w = d
+  have m : ∀ e, pr3 J J J (E e) = ind (e = c ∧ Good a b c d) * (1/24 : K) :=
+    fun e => (h (tup a (b,e) c d)).symm
+  have s : (fun u v w => A c d w = a ∧ (B c d u v : Fin 4 × Bool).1 = b ∧ C u w = c ∧
+      D c v w = d) = fun u v w => E true u v w ∨ E false u v w := by
+    funext u v w
+    refine propext ⟨fun ⟨h0,h1,h2⟩ => ?_,fun q => ?_⟩
+    · cases e : (B c d u v : Fin 4 × Bool).2
+      · exact .inr ⟨h0,Prod.ext h1 e,h2⟩
+      · exact .inl ⟨h0,Prod.ext h1 e,h2⟩
+    · rcases q with ⟨h0,h1,h2⟩ | ⟨h0,h1,h2⟩
+      · exact ⟨h0,congrArg Prod.fst h1,h2⟩
+      · exact ⟨h0,congrArg Prod.fst h1,h2⟩
+  refine (congrArg (pr3 J J J) s).trans ?_
+  rw [pr3_or J J J _ _ fun u v w q =>
+    absurd (show true = false from congrArg Prod.snd (q.1.2.1.symm.trans q.2.2.1))
+      (by decide),m,m]
+  by_cases g : Good a b c d
+  · cases c <;> simp [ind,g] <;> grind
+  · simp [ind,g]; grind
+
+def pick2 (P Q : Type) : Fin 2 → Type
+  | 0 => P
+  | 1 => Q
+
+def pair2 {P Q : Type} (p : P) (q : Q) : (l : Fin 2) → pick2 P Q l
+  | 0 => p
+  | 1 => q
+
+def sources2 {P Q : Type} (s : Source K P) (t : Source K Q) :
+    (l : Fin 2) → Source K (pick2 P Q l)
+  | 0 => s
+  | 1 => t
+
+-- Two latents that run a mechanism of the graph onto sol give the law of sol.
+omit [LT K] [Std.IsLinearOrder K] [Std.LawfulOrderLT K] [OrderedRing K] in
+theorem two_realized {X : Fin 4 → Type} {P Q : Type} (E : List (Fin 4 × Fin 4))
+    (F : List (List (Fin 4))) (rank : Fin 4 → Nat) (hr : ∀ i j, (i,j) ∈ E → rank i < rank j)
+    (grp : Fin 2 → List (Fin 4)) (hg : ∀ l, grp l ∈ F ∧ ∃ i, i ∈ grp l)
+    (s : Source K P) (t : Source K Q)
+    (f : (i : Fin 4) → ((l : Fin 2) → i ∈ grp l → pick2 P Q l) →
+      ((j : Fin 4) → (j,i) ∈ E → X j) → X i)
+    (sol : P → Q → (i : Fin 4) → X i)
+    (hf : ∀ p q i, f i (fun l _ => pair2 p q l) (fun j _ => sol p q j) = sol p q i) :
+    Realizes K (graph E F rank hr) X fun x => s.sum fun p => t.sum fun q => ind (sol p q = x) := by
+  let N : Mechanism K (graph E F rank hr) X :=
+    ⟨2,pick2 P Q,sources2 s t,fun l i => i ∈ grp l,
+      fun l => ⟨(hg l).2,.inr ⟨grp l,(hg l).1,fun _ h => h⟩⟩,f⟩
+  refine ⟨N,fun x => ?_⟩
+  let V : ((l : Fin 2) → pick2 P Q l) → K := fun z =>
+    ind (∀ i, f i (fun l _ => z l) (fun j _ => x j) = x i)
+  show (s.sum fun p => t.sum fun q => V fun l => Fin.cases p (fun m : Fin 1 =>
+    Fin.cases q (fun o : Fin 0 => o.elim0) m) l) = _
+  refine congrArg _ (funext fun p => congrArg _ (funext fun q => ?_))
+  have z : (fun l : Fin 2 => (Fin.cases p (fun m : Fin 1 =>
+      Fin.cases q (fun o : Fin 0 => o.elim0) m) l : pick2 P Q l)) = pair2 p q := by
+    funext l
+    have e : ∀ l : Fin 2, l = 0 ∨ l = 1 := by decide
+    rcases e l with rfl | rfl <;> rfl
+  rw [z]
+  refine congrArg ind (propext ⟨fun h => ?_,fun h => ?_⟩)
+  · exact solution_unique N (pair2 p q) (sol p q) x (hf p q) h
+  · rw [← h]; exact hf p q
+
+-- Uniform sources on six and on four values.
+def sixth : Source K (Fin 6) :=
+  ⟨[0,1,2,3,4,5],fun _ => 1/6,by intro; grind,by simp only [weighted]; grind⟩
+
+def quarter : Source K (Fin 4) :=
+  ⟨[0,1,2,3],fun _ => 1/4,by intro; grind,by simp only [weighted]; grind⟩
+
+theorem sixth_point (a : Fin 6) : (sixth (K := K)).sum (fun x => ind (x = a)) = 1/6 := by
+  simp only [Source.sum,sixth,weighted]
+  rcases six_cases a with rfl | rfl | rfl | rfl | rfl | rfl <;> simp [ind] <;> grind
+
+theorem quarter_point (b : Fin 4) : (quarter (K := K)).sum (fun x => ind (x = b)) = 1/4 := by
+  simp only [Source.sum,quarter,weighted]
+  rcases four_cases b with rfl | rfl | rfl | rfl <;> simp [ind] <;> grind
+
+-- If the event fixes both uniform values, it has chance 1/24 or 0.
+theorem point (S : Fin 6 → Fin 4 → Prop) (a : Fin 6) (b : Fin 4) (G : Prop)
+    (h : ∀ p q, S p q ↔ (p = a ∧ q = b) ∧ G) :
+    (sixth.sum fun p => quarter.sum fun q => (ind (S p q) : K)) = ind G * (1/24) := by
+  have e : ∀ p q, (ind (S p q) : K) = ind (p = a) * ind (q = b) * ind G := by
+    intro p q
+    rw [show S p q = ((p = a ∧ q = b) ∧ G) from propext (h p q),ind_and,ind_and]
+  simp only [e,sum_mul_right,sum_mul,sixth_point,quarter_point]
+  grind
+
+-- The two graphs, both with latents {a,c}, {b,c}. z1: b→d, c→d. z2: c→b, b→d.
+def z1 : MDAG 4 := graph [(1,3),(2,3)] [[0,2],[1,2]] (fun | 3 => 1 | _ => 0) (by decide)
+def z2 : MDAG 4 := graph [(2,1),(1,3)] [[0,2],[1,2]]
+  (fun | 1 => 1 | 3 => 2 | _ => 0) (by decide)
+
+theorem uneven_z1 : Realizes K z1 Vis uneven := by
+  have r := two_realized (K := K) (X := Vis) [(1,3),(2,3)] [[0,2],[1,2]]
+    (fun | 3 => 1 | _ => 0) (by decide) (fun | 0 => [0,2] | 1 => [1,2]) (by decide)
+    sixth quarter
+    (fun
+      | 0 => fun z _ => (z 0 (by decide) : Fin 6)
+      | 1 => fun z _ => (z 1 (by decide) : Fin 4)
+      | 2 => fun z _ => has (z 0 (by decide)) (z 1 (by decide))
+      | 3 => fun _ x =>
+        let b : Fin 4 := x 1 (by decide)
+        !(x 2 (by decide) : Bool) && decide (b = 3))
+    (fun a b => tup a b (has a b) (!has a b && decide (b = 3)))
+    (fun p q => four.mpr ⟨rfl,rfl,rfl,rfl⟩)
+  obtain ⟨N,hN⟩ := r
+  refine ⟨N,fun x => (hN x).trans ?_⟩
+  refine point _ (x 0) (x 1) _ fun p q => ⟨fun h => ?_,fun ⟨⟨h0,h1⟩,h2,h3⟩ => ?_⟩
+  · subst h; exact ⟨⟨rfl,rfl⟩,rfl,rfl⟩
+  · subst h0; subst h1
+    exact funext (four.mpr ⟨rfl,rfl,h2.symm,h3.symm⟩)
+
+theorem uneven_z2 : Realizes K z2 Vis' uneven' := by
+  have r := two_realized (K := K) (X := Vis') [(2,1),(1,3)] [[0,2],[1,2]]
+    (fun | 1 => 1 | 3 => 2 | _ => 0) (by decide) (fun | 0 => [0,2] | 1 => [1,2]) (by decide)
+    sixth quarter
+    (fun
+      | 0 => fun z _ => (z 0 (by decide) : Fin 6)
+      | 1 => fun z x => ((z 1 (by decide) : Fin 4),(x 2 (by decide) : Bool))
+      | 2 => fun z _ => has (z 0 (by decide)) (z 1 (by decide))
+      | 3 => fun _ x =>
+        let b : Fin 4 × Bool := x 1 (by decide)
+        !b.2 && decide (b.1 = 3))
+    (fun a b => tup a (b,has a b) (has a b) (!has a b && decide (b = 3)))
+    (fun p q => four.mpr ⟨rfl,rfl,rfl,rfl⟩)
+  obtain ⟨N,hN⟩ := r
+  refine ⟨N,fun x => (hN x).trans ?_⟩
+  refine point _ (x 0) (x 1 : Fin 4 × Bool).1 _ fun p q =>
+    ⟨fun h => ?_,fun ⟨⟨h0,h1⟩,h2,h3,h4⟩ => ?_⟩
+  · subst h; exact ⟨⟨rfl,rfl⟩,rfl,rfl,rfl⟩
+  · subst h0; subst h1
+    exact funext (four.mpr ⟨rfl,Prod.ext rfl (h3.symm.trans h2.symm),h3.symm,h4.symm⟩)
+
+-- Claim C28: X4 observationally dominates neither of the two graphs.
+theorem x4_not_dominates_uneven : ¬ Dominates K x4 z1 ∧ ¬ Dominates K x4 z2 := by
+  have e6 : Interpretations.Enum (Fin 6) := ⟨[0,1,2,3,4,5],by decide⟩
+  have e4 : Interpretations.Enum (Fin 4) := ⟨[0,1,2,3],by decide⟩
+  have e8 : Interpretations.Enum (Fin 4 × Bool) :=
+    ⟨[(0,false),(1,false),(2,false),(3,false),(0,true),(1,true),(2,true),(3,true)],by
+      rintro ⟨x,y⟩; revert x y; decide⟩
+  have eb := Interpretations.enum_bool
+  exact ⟨fun h => uneven_not_x4 (h Vis (four.mpr ⟨e6,e4,eb,eb⟩) _ uneven_z1),
+    fun h => uneven'_not_x4 (h Vis' (four.mpr ⟨e6,e8,eb,eb⟩) _ uneven_z2)⟩
+
+end laws
+
+end Figure32a.Uneven
